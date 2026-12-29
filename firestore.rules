@@ -3,16 +3,18 @@ service cloud.firestore {
   match /databases/{database}/documents {
     // The sign-in list is config/settings, shared with the old app: allowedEmails and adminEmails.
     function lists() { return get(/databases/$(database)/documents/config/settings).data; }
-    function family() { return request.auth != null && request.auth.token.email_verified == true && request.auth.token.email in lists().allowedEmails; }
-    function admin() { return family() && request.auth.token.email in lists().adminEmails; }
+    // Each may be a real list or one line of text, as the old app allowed. Stray quotes, spaces and capitals are ignored.
+    function named(v) { return request.auth.token.email.lower() in (v is list ? v.join(',') : v).lower().split('[^a-z0-9@._%+-]+'); }
+    function family() { return request.auth != null && request.auth.token.email_verified == true && named(lists().allowedEmails); }
+    function admin() { return family() && named(lists().adminEmails); }
 
     // Admins change the list, but cannot take themselves off it, so there is always at least one admin.
     match /config/settings {
       allow read: if family();
       allow update: if admin()
         && request.resource.data.allowedEmails is list && request.resource.data.adminEmails is list
-        && request.auth.token.email in request.resource.data.allowedEmails
-        && request.auth.token.email in request.resource.data.adminEmails;
+        && named(request.resource.data.allowedEmails)
+        && named(request.resource.data.adminEmails);
     }
 
     // Everyone in the family can look. Only admins can change anything.

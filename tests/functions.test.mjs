@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { check, clicked, hourly, html } from '../functions/core.js';
-import { personDoc } from '../js/shape.js';
+import { personDoc, emails } from '../js/shape.js';
 
 // A small stand-in for the Firestore admin library.
 function fakeDb(data) {
@@ -64,4 +64,9 @@ test('the day-before email goes to admins only, and works for the 1st', async ()
 });
 test('the functions folder has the current shared files', () => {
   for (const f of ['calc.js', 'shape.js', 'letters.js', 'remind.js']) assert.equal(readFileSync(new URL('../functions/shared/' + f, import.meta.url), 'utf8'), readFileSync(new URL('../js/' + f, import.meta.url), 'utf8'), `${f}: run node functions/sync.mjs`);
+});
+test('the sign-in list works as a list or as text, but never matches part of an email', async () => {
+  const good = [['boss@x.com', 'kin@x.com'], 'boss@x.com, kin@x.com', 'boss@x.com;kin@x.com', ['boss@x.com, kin@x.com'], ['"boss@x.com"', ' Kin@X.com ']];
+  for (const v of good) { assert.deepEqual(emails(v), ['boss@x.com', 'kin@x.com']); const db = setup(); db.data['config/settings'] = { allowedEmails: v, adminEmails: v }; await check(db, boss, true); await assert.rejects(check(db, auth('ss@x.com'), false)); await assert.rejects(check(db, auth('boss@x.co'), false)); }
+  assert.deepEqual(emails(undefined), []); assert.deepEqual(emails(''), []);
 });

@@ -1,5 +1,5 @@
 // What the email functions do, apart from Firebase and Resend themselves, so it can be tested on its own.
-import { poolFrom } from './shared/shape.js';
+import { poolFrom, emails } from './shared/shape.js';
 import { letters, first } from './shared/letters.js';
 import * as R from './shared/remind.js';
 
@@ -11,9 +11,9 @@ const active = p => p.active !== false && p.email;
 // Checks the caller against the same list the app and the database rules use.
 export async function check(db, auth, needAdmin) {
   if (!auth) throw new Refused('unauthenticated', 'Sign in first.');
-  const { allowedEmails = [], adminEmails = [] } = (await db.doc('config/settings').get()).data() || {}, email = auth.token?.email;
-  if (!email || auth.token.email_verified !== true || !allowedEmails.includes(email)) throw new Refused('permission-denied', 'This account is not on the family list.');
-  if (needAdmin && !adminEmails.includes(email)) throw new Refused('permission-denied', 'Only an admin can send emails.');
+  const list = (await db.doc('config/settings').get()).data() || {}, email = auth.token?.email?.toLowerCase();
+  if (!email || auth.token.email_verified !== true || !emails(list.allowedEmails).includes(email)) throw new Refused('permission-denied', 'This account is not on the family list.');
+  if (needAdmin && !emails(list.adminEmails).includes(email)) throw new Refused('permission-denied', 'Only an admin can send emails.');
 }
 async function load(db) {
   const [people, reminded, settings] = await Promise.all([db.collection('people').get(), db.doc('admin/reminded').get(), db.doc('admin/settings').get()]);
@@ -57,7 +57,7 @@ export async function hourly(db, send, now) {
   const run = db.doc(`runs/${date}-${due}`);
   try { await run.create({ at: now.toISOString() }); } catch (e) { if (e.code === 6 || e.code === 'already-exists') return 'already done'; throw e; }
   const { pool, settings } = await load(db), lists = (await db.doc('config/settings').get()).data() || {};
-  const admins = (lists.adminEmails || []).filter(e => lists.allowedEmails?.includes(e)).map(email => ({ name: '', email }));
+  const admins = emails(lists.adminEmails).filter(e => emails(lists.allowedEmails).includes(e)).map(email => ({ name: '', email }));
   const tell = m => sendAll(send, admins.map(person => ({ person, ...m, key: `${date}-${due}-${person.email}` })));
   if (due === 'heads') {
     const who = R.audience(pool, next); if (who.send.length) await tell(letters.heads(who, next.month, R.hourText(a.hour)));

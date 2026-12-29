@@ -1,11 +1,12 @@
 // Everything that talks to Firebase. store-demo.js offers the same functions for preview mode.
 import { firebaseConfig } from './config.js';
-import { poolFrom, payment, details, personDoc } from './shape.js';
+import { poolFrom, emails, payment, details, personDoc } from './shape.js';
 const V = 'https://www.gstatic.com/firebasejs/13.5.1/';
 const [{ initializeApp }, A, S, F] = await Promise.all(['app', 'auth', 'firestore', 'functions'].map(m => import(`${V}firebase-${m}.js`)));
 const app = initializeApp(firebaseConfig), auth = A.getAuth(app), db = S.getFirestore(app), functions = F.getFunctions(app);
-const { doc, collection, getDoc, getDocs, updateDoc, setDoc, writeBatch, arrayUnion, arrayRemove, FieldPath } = S;
+const { doc, collection, getDoc, getDocs, updateDoc, setDoc, writeBatch, FieldPath } = S;
 const people = collection(db, 'people'), access = doc(db, 'config', 'settings'), settings = doc(db, 'admin', 'settings');
+const signInList = d => ({ allowed: emails(d?.allowedEmails), admins: emails(d?.adminEmails) });
 const newId = () => doc(people).id;
 let admin = false;
 
@@ -15,14 +16,14 @@ export const onUser = fn => A.onAuthStateChanged(auth, async u => {
   admin = false; if (!u) return fn(null, refused);
   refused = '';
   try {
-    const { allowedEmails = [], adminEmails = [] } = (await getDoc(access)).data() || {};
-    if (!allowedEmails.includes(u.email)) throw { code: 'permission-denied' };
-    admin = adminEmails.includes(u.email);
+    const list = signInList((await getDoc(access)).data()), mine = u.email.toLowerCase();
+    if (!list.allowed.includes(mine)) throw { code: 'permission-denied' };
+    admin = list.admins.includes(mine);
   } catch (e) {
     refused = e.code === 'permission-denied' ? `${u.email} is not on the family list. Ask an admin to add it, or sign in with another account.` : 'ParentPool could not check your account. Check your connection and sign in again.';
     return A.signOut(auth);
   }
-  if (auth.currentUser?.uid === u.uid) fn({ name: u.displayName || u.email.split('@')[0], email: u.email, admin });
+  if (auth.currentUser?.uid === u.uid) fn({ name: u.displayName || u.email.split('@')[0], email: u.email.toLowerCase(), admin });
 });
 let refused = '';
 export async function signIn() {
@@ -57,11 +58,14 @@ export const removePerson = (kind, pid) => S.runTransaction(db, async t => {
 export function saveOrder(kind, ids) { const b = writeBatch(db); ids.forEach((id, i) => b.update(doc(people, id), { order: i + 1 })); return b.commit(); }
 
 export async function listSignIns() {
-  const { allowedEmails = [], adminEmails = [] } = (await getDoc(access)).data() || {};
-  return allowedEmails.map(email => ({ email, admin: adminEmails.includes(email) })).sort((a, b) => b.admin - a.admin || a.email.localeCompare(b.email));
+  const { allowed, admins } = signInList((await getDoc(access)).data());
+  return allowed.map(email => ({ email, admin: admins.includes(email) })).sort((a, b) => b.admin - a.admin || a.email.localeCompare(b.email));
 }
-export const saveSignIn = ({ email, admin: yes }) => updateDoc(access, { allowedEmails: arrayUnion(email), adminEmails: yes ? arrayUnion(email) : arrayRemove(email) });
-export const removeSignIn = email => updateDoc(access, { allowedEmails: arrayRemove(email), adminEmails: arrayRemove(email) });
+// Always saves real lists with one email in each place, which the old app reads too.
+const changeSignIns = fn => S.runTransaction(db, async t => { const { allowed, admins } = signInList((await t.get(access)).data()); t.update(access, fn(allowed, admins)); });
+const without = (list, email) => list.filter(e => e !== email);
+export const saveSignIn = ({ email, admin: yes }) => changeSignIns((allowed, admins) => ({ allowedEmails: [...without(allowed, email), email], adminEmails: yes ? [...without(admins, email), email] : without(admins, email) }));
+export const removeSignIn = email => changeSignIns((allowed, admins) => ({ allowedEmails: without(allowed, email), adminEmails: without(admins, email) }));
 
 export const getSettings = async () => (await getDoc(settings)).data() || {};
 export const saveSettings = s => setDoc(settings, s, { merge: true });

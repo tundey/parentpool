@@ -20,7 +20,7 @@ Once everyone has switched, delete the `sendEmail` function and the `pools` bloc
 
 ## Who can do what
 
-Everyone on the sign-in list can see the pool. Only admins can change anything or send email. The list is in Firestore at `config/settings` and can be edited on the People page. `firestore.rules` and the email functions both enforce it.
+Everyone on the sign-in list can see the pool. Only admins can change anything or send email. The list is in Firestore at `config/settings` and can be edited on the People page. It can be arrays or one line of text. The old app reads arrays only if each item is exactly one email. `firestore.rules` and the email functions both enforce it.
 
 ## Files
 

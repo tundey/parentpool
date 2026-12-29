@@ -4,8 +4,6 @@ import { letters, first } from './shared/letters.js';
 import * as R from './shared/remind.js';
 
 export class Refused extends Error { constructor(code, message) { super(message); this.code = code; } }
-const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-export const html = text => `<div style="font:16px/1.5 Arial,sans-serif;color:#10282d;max-width:560px">${text.map(t => `<p style="margin:0 0 14px">${esc(t).replace(/\n/g, '<br>')}</p>`).join('')}<p style="margin:0;font-weight:bold;color:#0b4650">ParentPool</p></div>`;
 const active = p => p.active !== false && p.email;
 
 // Checks the caller against the same list the app and the database rules use.

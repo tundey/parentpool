@@ -26,6 +26,7 @@ Everyone on the sign-in list can see the pool. Only admins can change anything o
 
 - `js/calc.js` has every sum and date rule. Months are saved as `2026-12` and days as `2026-12-28`, so neither can shift with a timezone.
 - `js/letters.js` has the wording of every email. The app previews them and the functions send them.
+- `js/mail.js` is how every email looks. Its logo and wave are `img/mail-logo.png` and `img/mail-wave.png`, and they are attached to each email.
 - `js/remind.js` decides when automatic reminders go out and who gets one. Times are Eastern.
 - `js/backup.js` reads and checks backup files, including exports from the old app.
 - `js/lock.js` locks backups with a password chosen at download (AES-256), the same way as BoundFor. A lost password cannot be recovered. Older files without a password still restore.

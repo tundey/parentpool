@@ -2,6 +2,7 @@ import * as K from './calc.js';
 import * as I from './install.js';
 import * as B from './backup.js';
 import * as R from './remind.js';
+import { html as mailHtml } from './mail.js';
 import { lock, unlock, isLocked, makePassword } from './lock.js';
 import { letters, money, first, plural } from './letters.js';
 import { firebaseConfig } from './config.js';
@@ -154,7 +155,11 @@ function history(id) {
 }
 
 /* ---------- payments ---------- */
-const letterBox = m => `<div class="letter"><b>${esc(m.subject)}</b>${m.text.map(t => `<p>${esc(t)}</p>`).join('')}<p><b>ParentPool</b></p></div>`;
+// Shows an email exactly as it is sent. It sits in its own shadow root, so the app's styles cannot change it.
+function showMail(box, m) {
+  box.innerHTML = '<p class="small"><span class="muted">Subject:</span> <b></b></p><div class="paper"></div>'; $('b', box).textContent = m.subject;
+  $('.paper', box).attachShadow({ mode: 'open' }).innerHTML = mailHtml(m, f => 'img/' + f);
+}
 const mailed = ({ sent, failed }) => store.demo ? ` In the live app, ${sent === 1 ? 'an email' : plural(sent, 'email')} would go out now.` : `${sent ? ` ${plural(sent, 'email')} sent.` : ''}${failed.length ? ` The email to ${K.listNames(failed)} could not be sent.` : ''}`;
 
 // Adds a payment, or edits one. Months carry their year, so a January payment made in December is saved for the right January.
@@ -203,15 +208,15 @@ async function remind(id) {
     body: `${id ? `<p class="muted">This goes to ${esc(who[0].email)}.${who[0].reminded ? ` Last reminded ${ago(who[0].reminded)}.` : ''}</p>` : `<fieldset class="picks"><legend>Send to</legend>${who.map(p => `<label class="check"><input type="checkbox" name="to" value="${esc(p.id)}"${p.email ? ' checked' : ' disabled'}><span><b>${esc(p.name)}</b><small>${plural(K.monthsBehind(p), 'month')} due. ${!p.email ? 'No email saved. Add one on the People page.' : p.reminded ? `Last reminded ${ago(p.reminded)}.` : 'Not reminded yet.'}</small></span></label>`).join('')}</fieldset><p class="small muted">Each person gets their own email and does not see who else was reminded.</p>`}
     <label>Add a note (optional)<textarea name="note" rows="2" maxlength="500"></textarea></label>
     <label><span>How to pay <small>Saved for next time</small></span><textarea name="pay" rows="2" maxlength="300">${esc(howToPay)}</textarea></label>
-    <div class="letter" aria-label="Email preview"></div>`,
+    <section class="letter" aria-label="Email preview"><label class="pick">Preview for<select class="for"></select></label><div class="mail"></div></section>`,
     ready: f => {
       const chosen = () => id ? who : who.filter(p => [...f.querySelectorAll('[name=to]:checked')].some(x => x.value === p.id));
       const show = () => {
-        const list = chosen(), was = $('.letter select', f)?.value, p = list.find(x => x.id === was) || list[0], box = $('.letter', f);
+        const list = chosen(), sel = $('.for', f), p = list.find(x => x.id === sel.value) || list[0], box = $('.mail', f);
         $('.actions .go', f).textContent = list.length > 1 ? `Send ${list.length} reminders` : 'Send reminder'; $('.actions .go', f).disabled = !list.length;
+        sel.innerHTML = list.map(x => opt(x.id, x.name, p.id)).join(''); $('.pick', f).hidden = list.length < 2;
         if (!p) { box.innerHTML = '<p class="muted">Choose at least one person.</p>'; return; }
-        const m = letters.reminder(p, f.pay.value.trim(), f.note.value.trim());
-        box.innerHTML = `${list.length > 1 ? `<label class="pick">Preview for<select>${list.map(x => opt(x.id, x.name, p.id)).join('')}</select></label>` : ''}<b>${esc(m.subject)}</b>${m.text.map(t => `<p>${esc(t)}</p>`).join('')}<p><b>ParentPool</b></p>`;
+        showMail(box, letters.reminder(p, f.pay.value.trim(), f.note.value.trim()));
       };
       f.addEventListener('input', show); f.chosen = chosen; show();
     },
@@ -264,7 +269,8 @@ async function reminders() {
   };
   $('.see', f).onclick = () => {
     const [one] = R.upcoming(read(), 1), who = R.audience(pool, one), p = who.send[0];
-    form({ title: 'The emails', body: `<p class="muted">As they would look on ${K.dayText(one.date)}, based on payments so far.</p>${p ? `<h3>To ${esc(p.name)}</h3>${letterBox(letters.reminder(p, f.pay.value.trim(), '', one.month))}` : '<p>No one would get a reminder.</p>'}${f.summary.checked ? `<h3>To admins</h3>${letterBox(letters.summary(who, one.month))}` : ''}` });
+    form({ title: 'The emails', body: `<p class="muted">As they would look on ${K.dayText(one.date)}, based on payments so far.</p>${p ? `<h3>To ${esc(p.name)}</h3><div class="letter one"></div>` : '<p>No one would get a reminder.</p>'}${f.summary.checked ? '<h3>To admins</h3><div class="letter two"></div>' : ''}`,
+      ready: d => { if (p) showMail($('.one', d), letters.reminder(p, f.pay.value.trim(), '', one.month)); if (f.summary.checked) showMail($('.two', d), letters.summary(who, one.month)); } });
   };
 }
 

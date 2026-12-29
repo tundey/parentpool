@@ -5,7 +5,9 @@ import { setGlobalOptions, logger } from 'firebase-functions/v2';
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { Resend } from 'resend';
-import { check, clicked, hourly, html, Refused } from './core.js';
+import { readFileSync } from 'node:fs';
+import { check, clicked, hourly, Refused } from './core.js';
+import { html, plain, PICTURES } from './shared/mail.js';
 import { ZONE } from './shared/remind.js';
 
 initializeApp();
@@ -14,13 +16,16 @@ const db = getFirestore(), FROM = 'ParentPool <DoNotReply@tundey.net>', REPLY = 
 const setup = { secrets: ['RESEND_API_KEY'], timeoutSeconds: 120 };
 const pause = ms => new Promise(r => setTimeout(r, ms));
 
+// The logo and wave travel inside each email, so they do not depend on the website.
+const pictures = Object.values(PICTURES).map(f => ({ filename: f, contentId: f, contentType: 'image/png', content: readFileSync(new URL('./shared/' + f, import.meta.url)).toString('base64') }));
+
 // Resend reports problems in its answer instead of throwing, and limits how many emails go out each second.
 function mailer() {
   const resend = new Resend(process.env.RESEND_API_KEY); let before = 0;
-  return async ({ person, subject, text, copy, key }) => {
+  return async ({ person, copy, key, ...m }) => {
     await pause(Math.max(0, before + 600 - Date.now())); before = Date.now();
     const name = (person.name || '').replace(/["\\<>\r\n]/g, '').trim();
-    const { error } = await resend.emails.send({ from: FROM, replyTo: REPLY, to: name ? `"${name}" <${person.email}>` : person.email, ...(copy ? { bcc: REPLY } : {}), subject, html: html(text), text: `${text.join('\n\n')}\n\nParentPool` }, key ? { idempotencyKey: key } : undefined);
+    const { error } = await resend.emails.send({ from: FROM, replyTo: REPLY, to: name ? `"${name}" <${person.email}>` : person.email, ...(copy ? { bcc: REPLY } : {}), subject: m.subject, html: html(m, f => 'cid:' + f), text: plain(m), attachments: pictures }, key ? { idempotencyKey: key } : undefined);
     if (error) throw new Error(`${error.name}: ${error.message}`);
   };
 }

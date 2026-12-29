@@ -1,22 +1,30 @@
 // Every email ParentPool sends. The app shows these as previews and the email functions send them, so both always match.
+// Each has a subject, a title, and blocks that mail.js draws: a paragraph, how to pay, an amount, or a list of people.
 import { dayText, lastPayment, monthList, monthOf, monthYear, openMonths } from './calc.js';
 export const money = n => (n < 0 ? '−$' : '$') + Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 });
 export const first = p => p.name.split(' ')[0];
 export const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
+const THANKS = 'Thank you for supporting the parents!', REPLY = 'Questions? Just reply to this email.';
+const skipped = skip => skip.map(x => [x.person.name, x.why[0].toUpperCase() + x.why.slice(1)]);
+
 export const letters = {
-  receipt: (p, x) => ({ to: p, subject: 'ParentPool: contribution received', text: [`Hello ${first(p)},`, `Your contribution of ${money(x.amount)} for ${monthYear(x.month)} was received on ${dayText(x.date)}.`, 'Thank you for supporting the parents!'] }),
-  sent: (p, to, x) => ({ to: p, subject: 'ParentPool: allowance sent', text: [`Hello ${first(p)},`, `The ${monthYear(x.month)} allowance of ${money(x.amount)} was sent to ${to.name} on ${dayText(x.date)}.`, 'Thank you for supporting the parents!'] }),
+  receipt: (p, x) => ({ subject: 'ParentPool: contribution received', title: 'We received your contribution', foot: REPLY, blocks: [
+    `Hello ${first(p)},`, { amount: money(x.amount), about: `For ${monthYear(x.month)}, received on ${dayText(x.date)}` }, THANKS] }),
+  sent: (p, to, x) => ({ subject: 'ParentPool: allowance sent', title: `An allowance was sent to ${to.name}`, foot: REPLY, blocks: [
+    `Hello ${first(p)},`, { amount: money(x.amount), about: `For ${monthYear(x.month)}, sent on ${dayText(x.date)}` }, THANKS] }),
   reminder: (p, pay, note, now = monthOf()) => {
-    const last = lastPayment(p), open = openMonths(p, now);
-    return { to: p, subject: 'ParentPool: contribution reminder', text: [`Hello ${first(p)},`,
-      `This is a friendly reminder that your ${open.length > 1 ? 'contributions' : 'contribution'} for ${monthList(open)} ${open.length > 1 ? 'have' : 'has'} not been recorded yet.${last ? ` Your last one was ${money(last.amount)} for ${monthYear(last.month)}, received on ${dayText(last.date)}.` : ''}`,
-      note, pay && `How to pay:\n${pay}`, 'If you have already sent it, please let us know.', 'Thank you for supporting the parents!'].filter(Boolean) };
+    const last = lastPayment(p), open = openMonths(p, now), many = open.length > 1;
+    return { subject: 'ParentPool: contribution reminder', title: 'A friendly reminder', foot: REPLY, blocks: [
+      `Hello ${first(p)},`,
+      [`Your ${many ? 'contributions' : 'contribution'} for `, { b: monthList(open) }, ` ${many ? 'have' : 'has'} not been recorded yet.${last ? ` Your last one was ${money(last.amount)} for ${monthYear(last.month)}, received on ${dayText(last.date)}.` : ''}`],
+      note, pay && { pay: pay.split('\n').map(t => t.trim()).filter(Boolean) }, 'If you have already sent it, please let us know.', THANKS].filter(Boolean) };
   },
-  summary: ({ send, skip }, month) => ({ subject: `ParentPool: ${send.length ? plural(send.length, 'reminder') + ' sent' : 'no reminders needed'}`, text: [
-    send.length ? `Reminded today:\n${send.map(p => `${p.name}, for ${monthList(openMonths(p, month))}`).join('\n')}` : skip.length ? 'No reminders were sent today.' : `Everyone has contributed for ${monthYear(month)}.`,
-    skip.length ? `Not reminded:\n${skip.map(x => `${x.person.name}, ${x.why}`).join('\n')}` : '', send.length ? 'If someone has already paid, add their payment so they are not reminded again.' : ''].filter(Boolean) }),
-  heads: ({ send, skip }, month, time) => ({ subject: `ParentPool: ${plural(send.length, 'reminder')} going out tomorrow`, text: [
-    `Tomorrow at ${time}, these people will be reminded about ${monthYear(month)}:\n${send.map(p => p.name).join('\n')}`,
-    skip.length ? `Will not be reminded:\n${skip.map(x => `${x.person.name}, ${x.why}`).join('\n')}` : '', 'If anyone has already paid, add their payment before then and they will be left out.'].filter(Boolean) })
+  summary: ({ send, skip }, month) => { const did = send.length ? plural(send.length, 'reminder') + ' sent' : skip.length ? 'No reminders sent' : 'No reminders needed';
+    return { subject: `ParentPool: ${did[0].toLowerCase()}${did.slice(1)}`, title: did, foot: 'Sent to ParentPool admins after each round of automatic reminders.', blocks: [
+      send.length ? { head: 'Reminded today', rows: send.map(p => [p.name, monthList(openMonths(p, month))]) } : skip.length ? '' : `Everyone has contributed for ${monthYear(month)}.`,
+      skip.length && { head: 'Not reminded', rows: skipped(skip) }, send.length && 'If someone has already paid, add their payment so they are not reminded again.'].filter(Boolean) }; },
+  heads: ({ send, skip }, month, time) => ({ subject: `ParentPool: ${plural(send.length, 'reminder')} going out tomorrow`, title: `${plural(send.length, 'reminder')} going out tomorrow`, foot: 'Sent to ParentPool admins the day before automatic reminders.', blocks: [
+    `These people will be reminded tomorrow at ${time}.`, { head: 'Will be reminded', rows: send.map(p => [p.name, monthList(openMonths(p, month))]) },
+    skip.length && { head: 'Will not be reminded', rows: skipped(skip) }, 'If anyone has already paid, add their payment before then and they will be left out.'].filter(Boolean) })
 };

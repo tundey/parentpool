@@ -19,7 +19,7 @@ export const letters = {
     const last = lastPayment(p), open = openMonths(p, now), many = open.length > 1;
     return { subject: 'ParentPool: Contribution Reminder', title: 'A friendly reminder', foot: REPLY, blocks: [
       `Hello ${first(p)},`,
-      [`Your ${many ? 'contributions' : 'contribution'} for `, { b: monthList(open) }, ` ${many ? 'have' : 'has'} not been received yet.${last ? ` Your last one was ${money(last.amount)} for ${monthYear(last.month)}, received on ${dayText(last.date)}.` : ''}`],
+      [`Your ${many ? 'contributions' : 'contribution'} for `, { b: monthList(open) }, ` ${many ? 'have' : 'has'} not been received yet.${last ? ` Your last contribution was ${money(last.amount)} for ${monthYear(last.month)}, received on ${dayText(last.date)}.` : ''}`],
       note, pay && { pay: pay.split('\n').map(t => t.trim()).filter(Boolean) }, 'If you have already sent it, please let us know.', THANKS].filter(Boolean) };
   },
   summary: ({ send, skip }, month) => { const did = send.length ? plural(send.length, 'reminder') + ' sent' : skip.length ? 'No reminders sent' : 'No reminders needed';

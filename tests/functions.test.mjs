@@ -34,7 +34,7 @@ test('only verified admins on the family list can send', async () => {
 test('the caller picks which email, never the address or the wording', async () => {
   const db = setup(), send = post();
   await clicked(db, send, boss, { type: 'reminder', ids: ['b'], note: '<img src=x>', email: 'evil@x.com', subject: 'Hi' }, DUE);
-  assert.equal(send.out[0].person.email, 'ben@x.com'); assert.equal(send.out[0].subject, 'ParentPool: contribution reminder'); assert.equal(send.out[0].copy, true);
+  assert.equal(send.out[0].person.email, 'ben@x.com'); assert.equal(send.out[0].subject, 'ParentPool: Contribution Reminder'); assert.equal(send.out[0].copy, true);
   assert.match(plain(send.out[0]), /December 2026 and January 2027.*Zelle 555/s); assert.match(html(send.out[0], f => f), /&lt;img src=x/); assert.doesNotMatch(html(send.out[0], f => f), /<img src=x/);
   for (const bad of [null, {}, { type: 'x' }, { type: 'reminder', ids: [] }, { type: 'reminder', ids: ['b'], note: 'x'.repeat(501) }, { type: 'receipt', personId: 'a', paymentId: 'nope' }]) await assert.rejects(clicked(db, send, boss, bad, DUE));
   await assert.rejects(clicked(db, send, boss, { type: 'reminder', ids: ['a', 'i', 'n'] }, DUE), /behind/);
@@ -76,5 +76,5 @@ test('the sign-in list works as a list or as text, but never matches part of an 
 test('every email has a title, safe names, and nothing left blank', () => {
   const p = { name: 'Al <b>', payments: [] }, x = { amount: 50, month: '2027-01', date: '2027-01-02' }, none = { send: [], skip: [] }, some = { send: [p], skip: [{ person: p, why: 'no email saved' }] };
   for (const m of [letters.receipt(p, x), letters.sent(p, p, x), letters.reminder(p, 'A\n\nB', 'Note', '2027-01'), letters.reminder(p, '', '', '2027-01'), letters.summary(none, '2027-01'), letters.summary(some, '2027-01'), letters.summary({ send: [], skip: some.skip }, '2027-01'), letters.heads(some, '2027-01', '3 PM')]) {
-    assert.ok(m.subject && m.title && m.foot); for (const out of [html(m, f => f), plain(m)]) assert.doesNotMatch(out, /undefined|null|NaN|\[object/); assert.doesNotMatch(html(m, f => f), /Al <b>/); }
+    assert.ok(m.subject && m.title && m.foot); assert.doesNotMatch(m.subject, /(^| )[a-z]/); for (const out of [html(m, f => f), plain(m)]) assert.doesNotMatch(out, /undefined|null|NaN|\[object/); assert.doesNotMatch(html(m, f => f), /Al <b>/); }
 });

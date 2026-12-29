@@ -12,6 +12,8 @@ function block(b) {
   if (typeof b === 'string') return text(br(b));
   if (Array.isArray(b)) return text(b.map(x => x.b ? `<b>${esc(x.b)}</b>` : br(x)).join(''));
   if (b.amount) return panel(line(esc(b.amount), `font-size:38px;line-height:1.1;font-weight:bold;${INK}`) + line(esc(b.about), `font-size:16px;line-height:1.5;padding-top:8px;${INK}`));
+  if (b.amounts) { const row = (a, c, style, top) => `<tr><td align="left" style="${FONT}${style}${top ? `border-top:${LINE};` : ''}padding:11px 14px 11px 0">${esc(a)}</td><td align="right" style="${FONT}${style}${top ? `border-top:${LINE};` : ''}padding:11px 0">${esc(c)}</td></tr>`;
+    return panel(`<table width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse">${b.amounts.map(([a, c], i) => row(a, c, `font-size:18px;line-height:1.3;font-weight:bold;${INK}`, i)).join('')}${row('Total', b.total, `font-size:16px;line-height:1.3;${SLATE}`, true)}</table>`); }
   if (b.pay) return panel(line('How to pay', `font-size:14px;line-height:1.4;padding-bottom:8px;${SLATE}`) + b.pay.map(t => line(esc(t), `font-size:17px;line-height:1.55;font-weight:bold;${INK}`)).join(''));
   const cell = `${FONT}font-size:16px;line-height:1.4;${INK}border-top:${LINE};padding:10px 0;vertical-align:top;`;
   return `<h2 style="margin:0 0 8px;${FONT}font-size:16px;line-height:1.4;font-weight:normal;${SLATE}">${esc(b.head)}</h2><table width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;margin:0 0 22px">${b.rows.map(([a, c]) => `<tr><td align="left" style="${cell}padding-right:14px;font-weight:bold">${esc(a)}</td><td align="right" style="${cell}">${esc(c)}</td></tr>`).join('')}</table>`;
@@ -23,4 +25,4 @@ export const html = (m, src) => `<table role="presentation" width="100%" cellpad
 <tr><td align="left" style="padding:18px 28px 28px"><h1 style="margin:0 0 18px;${FONT}font-size:27px;line-height:1.2;color:${TEAL}">${esc(m.title)}</h1>${m.blocks.map(block).join('')}
 <p style="margin:24px 0 0;padding-top:16px;border-top:${LINE};${FONT}font-size:14px;line-height:1.5;${SLATE}">${esc(m.foot)}</p></td></tr></table></td></tr></table>`;
 
-export const plain = m => [m.title, ...m.blocks.map(b => typeof b === 'string' ? b : Array.isArray(b) ? b.map(x => x.b || x).join('') : b.amount ? `${b.amount}\n${b.about}` : b.pay ? `How to pay:\n${b.pay.join('\n')}` : `${b.head}:\n${b.rows.map(r => r.join(': ')).join('\n')}`), m.foot, 'ParentPool'].join('\n\n');
+export const plain = m => [m.title, ...m.blocks.map(b => typeof b === 'string' ? b : Array.isArray(b) ? b.map(x => x.b || x).join('') : b.amount ? `${b.amount}\n${b.about}` : b.amounts ? [...b.amounts, ['Total', b.total]].map(r => r.join(': ')).join('\n') : b.pay ? `How to pay:\n${b.pay.join('\n')}` : `${b.head}:\n${b.rows.map(r => r.join(': ')).join('\n')}`), m.foot, 'ParentPool'].join('\n\n');

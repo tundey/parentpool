@@ -133,7 +133,7 @@ function dashboard() {
     !givers.length ? '' : !late.length ? `Everyone has contributed for ${K.monthName(now)}.` : late.length === givers.length ? `No one has contributed for ${K.monthName(now)} yet.` : `Still waiting on ${K.listNames(late.map(first))} for ${K.monthName(now)}.`,
     !takers.length ? '' : unsent.length ? `Allowances for ${K.listNames(unsent.map(first))} have not been sent this month.` : 'This month’s allowances have been sent.'].join(' ');
   page.innerHTML = `<div class="band${user.admin ? '' : ' view'}">${poolArt(givers.map(p => !K.monthsBehind(p)))}<div class="wrap"><h1>${money(K.cashOnHand(pool))} in the pool</h1><p>${esc(said)}</p>
-  ${user.admin ? '<div class="actions"><button class="go" data-new="contributors">Add a contribution</button><button data-new="recipients">Send an allowance</button></div>' : ''}</div></div>
+  ${user.admin ? '<div class="actions"><button class="go" data-new="contributors">Add a contribution</button><button data-new="recipients">Send allowances</button></div>' : ''}</div></div>
   <div class="wrap${user.admin ? '' : ' view'}"><section><div class="head"><h2>Contributors</h2><div class="actions"><p class="muted">${givers.length - late.length} of ${givers.length} paid for ${K.monthName(now)}</p>${user.admin && late.filter(p => p.email).length > 1 ? `<button data-remindall="1">Remind ${late.filter(p => p.email).length} people</button>` : ''}</div></div>${givers.length ? `<ul class="rows">${givers.map(p => row(p, 'contributors')).join('')}</ul>` : `<p class="empty">No contributors yet.${user.admin ? ` <a href="#people">Add people</a>${pool.recipients.length ? '' : ', or <a href="#backup">bring over your existing data</a>'}` : ''}</p>`}</section>
   <section><div class="head"><h2>Allowances</h2><p class="muted">${takers.length - unsent.length} of ${takers.length} sent for ${K.monthName(now)}</p></div>${takers.length ? `<ul class="rows">${takers.map(p => row(p, 'recipients')).join('')}</ul>` : `<p class="empty">No one receives an allowance yet.${user.admin ? ' <a href="#people">Add people</a>' : ''}</p>`}</section>
   <section><div class="head"><h2>Latest payments</h2><a href="#history">See all payments</a></div>${log(K.allPayments(pool).slice(0, 5), false)}</section></div>`;
@@ -162,15 +162,50 @@ function showMail(box, m) {
 }
 const mailed = ({ sent, failed }) => store.demo ? ` In the live app, ${sent === 1 ? 'an email' : plural(sent, 'email')} would go out now.` : `${sent ? ` ${plural(sent, 'email')} sent.` : ''}${failed.length ? ` The email to ${K.listNames(failed)} could not be sent.` : ''}`;
 
-// Adds a payment, or edits one. Months carry their year, so a January payment made in December is saved for the right January.
+const monthOptions = m => { const list = K.lastMonths(K.addMonths(K.monthOf(), 12), 25); if (!list.includes(m)) list.push(m); return list.sort().map(x => opt(x, `${K.monthName(x).slice(0, 3)} ${x.slice(0, 4)}`, m)).join(''); };
+// Records allowances for one parent or several at once. Those saved together go out in a single email.
+function allowanceForm(only) {
+  const list = active('recipients'), unsent = list.filter(p => K.monthsBehind(p)).map(p => p.id);
+  if (!list.length) { location.hash = 'people'; return toast('Add someone who receives an allowance first.'); }
+  const on = only || (unsent.length ? unsent : list.map(p => p.id)), start = list.filter(p => on.includes(p.id)).map(p => K.nextMonth(p)).sort()[0];
+  form({
+    title: 'Send allowances', save: 'Save',
+    body: `<p class="muted">Send the money with your bank or payment app, then record it here.</p>
+    <div class="fields"><label>For the month of<select name="month">${monthOptions(start)}</select></label><label>Date sent<input type="date" name="date" required max="${K.dayOf()}" value="${K.dayOf()}"></label></div>
+    <div class="gives">${list.map(p => { const last = K.lastPayment(p), m = p.method || 'Zelle'; return `<div class="give" data-give="${esc(p.id)}"><label class="check"><input type="checkbox" name="to" value="${esc(p.id)}"${on.includes(p.id) ? ' checked' : ''}><span><b>${esc(p.name)}</b><small>${last ? `Last sent ${money(last.amount)} for ${K.monthText(last.month)}` : 'Nothing sent yet'}</small></span></label>
+      <label>Amount<span class="money"><input class="amt" type="number" inputmode="decimal" min="0.01" step="0.01" required value="${esc(last?.amount ?? '')}" aria-label="Amount for ${esc(p.name)}"></span></label><label>Method<select class="how" aria-label="Method for ${esc(p.name)}">${methods(m).map(x => opt(x, x, m)).join('')}</select></label></div>`; }).join('')}</div>
+    <p class="sums"><span><b class="all"></b> total</span><span><b class="left"></b> left in the pool</span></p><p class="note"></p>
+    <label>Notes (optional)<input name="notes" maxlength="200"></label><label class="check"><input type="checkbox" name="mail" checked><span class="mailtext"></span></label>`,
+    ready: f => {
+      const row = id => f.querySelector(`[data-give="${CSS.escape(id)}"]`);
+      f.chosen = () => list.filter(p => $('[name=to]', row(p.id)).checked).map(p => ({ p, amount: Number($('.amt', row(p.id)).value || 0), method: $('.how', row(p.id)).value }));
+      const show = () => {
+        list.forEach(p => { const off = !$('[name=to]', row(p.id)).checked; row(p.id).classList.toggle('off', off); $('.amt', row(p.id)).disabled = $('.how', row(p.id)).disabled = off; });
+        const got = f.chosen(), all = got.reduce((n, x) => n + Math.round(x.amount * 100), 0) / 100, left = Math.round((K.cashOnHand(pool) - all) * 100) / 100, twice = got.filter(x => K.monthTotals(x.p)[f.month.value]).map(x => first(x.p));
+        $('.all', f).textContent = money(all); $('.left', f).textContent = money(left);
+        $('.note', f).textContent = [twice.length ? `${K.listNames(twice)} already ${twice.length > 1 ? 'have' : 'has'} an allowance for ${K.monthYear(f.month.value)}.` : '', left < 0 ? `This is ${money(-left)} more than the pool has.` : ''].filter(Boolean).join(' ');
+        $('.go', f).textContent = got.length > 1 ? `Save ${got.length} allowances` : 'Save allowance'; $('.go', f).disabled = !got.length;
+        $('.mailtext', f).textContent = got.length > 1 ? `Send the contributors one email about ${got.length === 2 ? 'both' : 'all of them'}` : 'Email the contributors';
+      };
+      f.addEventListener('input', show); show();
+    },
+    onSave: async (v, f) => {
+      const got = f.chosen(), ids = await store.savePayments('recipients', got.map(x => ({ personId: x.p.id, payment: { month: v.month, date: v.date, amount: x.amount, method: x.method, notes: v.notes.trim() } })));
+      const items = ids.map((paymentId, i) => ({ personId: got[i].p.id, paymentId })); let mail = '';
+      // The allowances are already saved here, so a failed email must not look like a failed save.
+      if (v.mail && active('contributors').some(c => c.email)) try { mail = mailed(await store.sendMail({ type: 'sent', ...(items.length > 1 ? { items } : items[0]) })); } catch (e) { console.error(e); mail = ' The email could not be sent.'; }
+      await reload(`${got.length > 1 ? `Allowances for ${K.listNames(got.map(x => first(x.p)))}` : `${first(got[0].p)}’s allowance`} saved.${mail}`);
+    }
+  });
+}
+// Adds a contribution, or edits any payment. Months carry their year, so a January payment made in December is saved for the right January.
 function paymentForm(kind, id, old) {
   const giving = kind === 'contributors', people = old ? K.inOrder(pool[kind]) : active(kind), now = K.monthOf();
-  if (!people.length) { location.hash = 'people'; return toast(giving ? 'Add a contributor first.' : 'Add someone who receives an allowance first.'); }
+  if (!people.length) { location.hash = 'people'; return toast('Add a contributor first.'); }
   const start = id || (people.find(p => K.monthsBehind(p)) || people[0]).id;
-  const months = m => { const list = K.lastMonths(K.addMonths(now, 12), 25); if (!list.includes(m)) list.push(m); return list.sort().map(x => opt(x, `${K.monthName(x).slice(0, 3)} ${x.slice(0, 4)}`, m)).join(''); };
   form({
-    title: old ? 'Edit payment' : giving ? 'Add a contribution' : 'Send an allowance', save: old ? 'Save changes' : giving ? 'Save contribution' : 'Save allowance',
-    body: `${giving || old ? '' : '<p class="muted">Send the money with your bank or payment app, then record it here.</p>'}<div class="fields"><label class="wide">${giving ? 'From' : 'To'}<select name="who" ${old ? 'disabled' : ''}>${people.map(p => opt(p.id, p.name, start)).join('')}</select></label>
+    title: old ? 'Edit payment' : 'Add a contribution', save: old ? 'Save changes' : 'Save contribution',
+    body: `<div class="fields"><label class="wide">${giving ? 'From' : 'To'}<select name="who" ${old ? 'disabled' : ''}>${people.map(p => opt(p.id, p.name, start)).join('')}</select></label>
     <label>For the month of<select name="month"></select></label><label>${giving ? 'Date received' : 'Date sent'}<input type="date" name="date" required max="${K.dayOf()}" value="${old?.date || K.dayOf()}"></label>
     <label>Amount<span class="money"><input name="amount" type="number" inputmode="decimal" min="0.01" step="0.01" required></span></label><label>Method<select name="method"></select></label>
     <label class="wide">Notes (optional)<input name="notes" maxlength="200" value="${esc(old?.notes)}"></label></div><p class="note"></p>
@@ -178,9 +213,9 @@ function paymentForm(kind, id, old) {
     ready: f => {
       const fill = () => {
         const p = person(f.who.value), last = K.lastPayment(p);
-        f.month.innerHTML = months(old?.month || K.nextMonth(p)); f.amount.value = old?.amount ?? last?.amount ?? '';
+        f.month.innerHTML = monthOptions(old?.month || K.nextMonth(p)); f.amount.value = old?.amount ?? last?.amount ?? '';
         const m = old?.method || p.method || 'Zelle'; f.method.innerHTML = methods(m).map(x => opt(x, x, m)).join('');
-        if (!old) { $('.check', f).hidden = giving && !p.email; $('.check span', f).textContent = giving ? `Email ${first(p)} a confirmation` : 'Email the contributors'; }
+        if (!old) { $('.check', f).hidden = !p.email; $('.check span', f).textContent = `Email ${first(p)} a confirmation`; }
         check();
       };
       const check = () => {
@@ -191,10 +226,10 @@ function paymentForm(kind, id, old) {
     },
     onSave: async v => {
       const p = person(old ? start : v.who), x = { ...(old ? { id: old.id } : {}), month: v.month, date: v.date, amount: Number(v.amount), method: v.method, notes: v.notes.trim() };
-      const paymentId = await store.savePayment(kind, p.id, x), said = old ? 'Changes saved.' : giving ? `${first(p)}’s contribution saved.` : `${first(p)}’s allowance saved.`;
+      const paymentId = await store.savePayment(kind, p.id, x), said = old ? 'Changes saved.' : `${first(p)}’s contribution saved.`;
       let mail = '';
       // The payment is already saved here, so a failed email must not look like a failed save.
-      if (v.mail && (!giving || p.email)) try { mail = mailed(await store.sendMail({ type: giving ? 'receipt' : 'sent', personId: p.id, paymentId })); } catch (e) { console.error(e); mail = ' The email could not be sent.'; }
+      if (v.mail && p.email) try { mail = mailed(await store.sendMail({ type: 'receipt', personId: p.id, paymentId })); } catch (e) { console.error(e); mail = ' The email could not be sent.'; }
       await reload(said + mail);
     }
   });
@@ -233,7 +268,7 @@ async function remind(id) {
 function wire() {
   const on = (key, fn) => page.querySelectorAll(`[data-${key}]`).forEach(b => b.onclick = () => fn(b.dataset[key]));
   const pay = id => K.allPayments(pool).find(x => x.id === id);
-  on('new', kind => paymentForm(kind)); on('add', id => paymentForm(kindOf(id), id)); on('remind', remind); on('remindall', () => remind());
+  on('new', kind => kind === 'recipients' ? allowanceForm() : paymentForm(kind)); on('add', id => kindOf(id) === 'recipients' ? allowanceForm([id]) : paymentForm('contributors', id)); on('remind', remind); on('remindall', () => remind());
   on('edit', id => { const x = pay(id); paymentForm(x.kind, x.person.id, x); });
   on('delete', id => { const x = pay(id); form({ title: 'Delete this payment?', save: 'Delete payment', danger: true, body: `<p>${esc(x.person.name)}, ${money(x.amount)} for ${K.monthYear(x.month)}. The pool balance will change. This cannot be undone.</p>`, onSave: async () => { await store.deletePayment(x.kind, x.person.id, x.id); await reload('Payment deleted.'); } }); });
 }

@@ -75,6 +75,14 @@ test('the sign-in list works as a list or as text, but never matches part of an 
 });
 test('every email has a title, safe names, and nothing left blank', () => {
   const p = { name: 'Al <b>', payments: [] }, x = { amount: 50, month: '2027-01', date: '2027-01-02' }, none = { send: [], skip: [] }, some = { send: [p], skip: [{ person: p, why: 'no email saved' }] };
-  for (const m of [letters.receipt(p, x), letters.sent(p, p, x), letters.reminder(p, 'A\n\nB', 'Note', '2027-01'), letters.reminder(p, '', '', '2027-01'), letters.summary(none, '2027-01'), letters.summary(some, '2027-01'), letters.summary({ send: [], skip: some.skip }, '2027-01'), letters.heads(some, '2027-01', '3 PM')]) {
+  for (const m of [letters.receipt(p, x), letters.sent(p, [{ to: p, x }]), letters.sent(p, [{ to: p, x }, { to: p, x }]), letters.reminder(p, 'A\n\nB', 'Note', '2027-01'), letters.reminder(p, '', '', '2027-01'), letters.summary(none, '2027-01'), letters.summary(some, '2027-01'), letters.summary({ send: [], skip: some.skip }, '2027-01'), letters.heads(some, '2027-01', '3 PM')]) {
     assert.ok(m.subject && m.title && m.foot); assert.doesNotMatch(m.subject, /(^| )[a-z]/); for (const out of [html(m, f => f), plain(m)]) assert.doesNotMatch(out, /undefined|null|NaN|\[object/); assert.doesNotMatch(html(m, f => f), /Al <b>/); }
+});
+test('allowances saved together go out in one email each', async () => {
+  const db = setup(), send = post(); db.data['people/w'] = personDoc('recipients', { name: 'Walt', email: '', payments: [{ ...pay('p5', '2027-01'), amount: 400.5 }] });
+  const two = [{ personId: 'r', paymentId: 'p4' }, { personId: 'w', paymentId: 'p5' }];
+  assert.equal((await clicked(db, send, boss, { type: 'sent', items: two })).sent, 3); assert.equal(send.out.length, 3); assert.equal(send.out[0].subject, 'ParentPool: Allowances Sent');
+  assert.match(plain(send.out[0]), /January allowances were sent[\s\S]*Both allowances for January 2027[\s\S]*Rose: \$200\nWalt: \$400\.50\nTotal: \$600\.50/); assert.match(html(send.out[0], f => f), /Walt[\s\S]*600\.50/);
+  await clicked(db, send, boss, { type: 'sent', items: [two[0]] }); assert.equal(send.out[3].title, 'An allowance was sent to Rose');
+  for (const items of [[], 'x', [null], [two[0], { personId: 'w', paymentId: 'nope' }], Array(21).fill(two[0])]) await assert.rejects(clicked(db, send, boss, { type: 'sent', items })); assert.equal(send.out.length, 6);
 });

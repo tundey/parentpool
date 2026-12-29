@@ -44,6 +44,8 @@ export async function savePayment(kind, pid, payment) {
   if (i < 0) list.push({ ...payment, id: id() }); else list[i] = { ...payment };
   touch(); return payment.id || list.at(-1).id;
 }
+// Saves several people's payments together. list holds { personId, payment }. Returns the new ids in the same order.
+export async function savePayments(kind, list) { const ids = []; for (const { personId, payment } of list) ids.push(await savePayment(kind, personId, payment)); return ids; }
 export async function deletePayment(kind, pid, paymentId) {
   const p = find(kind, pid); p.payments = p.payments.filter(x => x.id !== paymentId);
   touch();

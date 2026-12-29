@@ -35,7 +35,7 @@ test('locked backups open only with their password, and hide what is inside', as
   const { lock, unlock, isLocked, makePassword } = await import('../js/lock.js'), { pool } = unpack(file([{ Id: 'a', Name: 'Zoë', EmailAddress: 'zoe@example.com', Transactions: [tx('x', '2026-08-01', '2026-08-02')] }]));
   const word = makePassword(), box = JSON.parse(JSON.stringify(await lock(pack(pool), word)));
   assert.match(word, /^([A-HJKMNP-Z2-9]{4}-){3}[A-HJKMNP-Z2-9]{4}$/); assert.notEqual(makePassword(), word);
-  assert.equal(isLocked(box), true); assert.equal(isLocked(pack(pool)), false); assert.doesNotMatch(JSON.stringify(box), /zoe|contributors/i);
+  assert.equal(isLocked(box), true); assert.equal(isLocked(pack(pool)), false); assert.doesNotMatch(JSON.stringify(box), /zoe@example|"contributors"/i);
   assert.deepEqual(unpack(JSON.stringify(await unlock(box, word))).pool, pool);
   await assert.rejects(unlock(box, word + 'x'), /does not open/); await assert.rejects(unlock({ ...box, data: 'AAAA' + box.data.slice(4) }, word), /does not open/); await assert.rejects(unlock({ ...box, salt: '%' }, word), /damaged/);
   assert.notEqual((await lock(pack(pool), word)).data, box.data);

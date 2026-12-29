@@ -29,11 +29,13 @@ const mark = (db, id, now) => () => db.doc('admin/reminded').set({ [id]: now.toI
 export async function clicked(db, send, auth, data, now = new Date()) {
   await check(db, auth, true);
   const bad = () => { throw new Refused('invalid-argument', 'That email could not be worked out. Reload the page and try again.'); };
-  const { pool, settings } = await load(db), { type, personId, paymentId, ids, note = '' } = data || {};
+  const { pool, settings } = await load(db), { type, personId, paymentId, items, ids, note = '' } = data || {};
   let list = [];
   if (type === 'receipt' || type === 'sent') {
-    const p = pool[type === 'receipt' ? 'contributors' : 'recipients'].find(x => x.id === personId), x = p?.payments.find(y => y.id === paymentId); if (!x) bad();
-    list = type === 'receipt' ? [p].filter(q => q.email).map(q => ({ person: q, ...letters.receipt(q, x) })) : pool.contributors.filter(active).map(q => ({ person: q, ...letters.sent(q, p, x) }));
+    // Allowances saved together arrive as a list. One payment can also come on its own.
+    const asked = type === 'sent' && items !== undefined ? items : [{ personId, paymentId }]; if (!Array.isArray(asked) || !asked.length || asked.length > 20) bad();
+    const found = asked.map(a => { const to = pool[type === 'receipt' ? 'contributors' : 'recipients'].find(x => x.id === a?.personId), x = to?.payments.find(y => y.id === a.paymentId); if (!x) bad(); return { to, x }; });
+    list = type === 'receipt' ? found.filter(i => i.to.email).map(i => ({ person: i.to, ...letters.receipt(i.to, i.x) })) : pool.contributors.filter(active).map(q => ({ person: q, ...letters.sent(q, found) }));
   } else if (type === 'reminder') {
     if (!Array.isArray(ids) || !ids.length || ids.length > 50 || typeof note !== 'string' || note.length > 500) bad();
     const { month } = R.clock(now);

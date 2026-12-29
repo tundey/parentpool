@@ -42,6 +42,11 @@ export async function getPool() {
   return poolFrom(list.docs.map(d => ({ ...d.data(), id: d.id })), reminded?.data());
 }
 export async function savePayment(kind, pid, x) { const id = x.id || newId(); await updateDoc(doc(people, pid), new FieldPath('payments', id), payment(x)); return id; }
+// Saves several people's payments together: either all of them are saved or none.
+export async function savePayments(kind, list) {
+  const b = writeBatch(db), ids = list.map(({ personId, payment: x }) => { const id = newId(); b.update(doc(people, personId), new FieldPath('payments', id), payment(x)); return id; });
+  await b.commit(); return ids;
+}
 export const deletePayment = (kind, pid, id) => updateDoc(doc(people, pid), new FieldPath('payments', id), S.deleteField());
 
 export async function savePerson(kind, p) {

@@ -1,7 +1,7 @@
 @font-face{font-family:"Red Hat Display";src:url(../fonts/red-hat-display.woff2) format("woff2");font-weight:300 900;font-display:swap}
 @font-face{font-family:"Red Hat Text";src:url(../fonts/red-hat-text.woff2) format("woff2");font-weight:300 700;font-display:swap}
 /* Orange is the brand color and appears only in the logo and the wave.
-   Green means paid. Amber means still waiting. */
+   Green means paid or money in. Red means money out. Amber means still waiting. */
 :root{color-scheme:light;--page:#fff;--card:#fff;--fill:#0b4650;--fill2:#14606d;--onfill:#fff;--band:#0b4650;--deep:#083640;--lead:#0b4650;--ink:#10282d;--slate:#52696e;--line:#d8e2e3;--soft:#eff5f5;--edge:#9db3b6;--empty:#d5dfe0;
  --paid:#17784a;--mint:#e2f3ea;--onmint:#0f5c37;--warn:#fff4dc;--onwarn:#6d4700;--red:#a92b3d;--bad:#fbe9ec;--onbad:#86202f;--focus:#2f8fa3;--orange:#ff7a28;--r:10px}
 :root[data-mode=dark]{color-scheme:dark;--page:#0c1b1e;--card:#142a2e;--fill:#c9eaee;--fill2:#e4f5f7;--onfill:#0b2f36;--band:#0e3f48;--deep:#0a3038;--lead:#c9eaee;--ink:#e9f2f3;--slate:#a3b9bd;--line:#27434a;--soft:#17323a;--edge:#6b878d;--empty:#34525a;
@@ -85,7 +85,7 @@ section>h1:only-child{margin-bottom:-14px}
 
 /* tables */
 table{width:100%;border-collapse:collapse}th,td{padding:12px 10px;border-top:1px solid var(--line);text-align:left;vertical-align:top}thead th{border-top:0;color:var(--slate);font-size:14px;font-weight:600}
-th:first-child,td:first-child{padding-left:0}th:last-child,td:last-child{padding-right:0}.num{text-align:right;white-space:nowrap}td.num{font-weight:700}.in{color:var(--onmint)}
+th:first-child,td:first-child{padding-left:0}th:last-child,td:last-child{padding-right:0}.num{text-align:right;white-space:nowrap}td.num{font-weight:700}.num.in{color:var(--onmint)}.num.out{color:var(--red)}
 td .actions{justify-content:flex-end;flex-wrap:nowrap;gap:0;margin-block:-9px}td .actions button:last-child{padding-right:0}
 .facts{display:flex;flex-wrap:wrap;gap:8px 34px;list-style:none;margin:0 0 20px;padding:0;color:var(--slate)}.facts b{display:block;color:var(--ink);font:800 26px/1.2 "Red Hat Display",sans-serif}
 .pick{display:flex;align-items:center;gap:10px}.pick select{width:auto}

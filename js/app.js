@@ -2,14 +2,28 @@ import * as K from './calc.js';
 import * as I from './install.js';
 import * as B from './backup.js';
 import * as R from './remind.js';
-import * as store from './store-demo.js';   // store-firebase.js takes over once the screens are approved
+import { letters, money, first, plural } from './letters.js';
+import { firebaseConfig } from './config.js';
 
 const $ = (s, r = document) => r.querySelector(s), page = $('#page'), nav = $('#nav');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const money = n => (n < 0 ? '−$' : '$') + Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 });
-const first = p => p.name.split(' ')[0];
-const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const active = kind => K.inOrder(pool[kind]).filter(p => p.active !== false);
+// ?preview opens the live site with the made-up family. No account is needed and nothing is saved.
+const live = firebaseConfig && !new URLSearchParams(location.search).has('preview');
+const source = await (live ? import('./store-firebase.js') : import('./store-demo.js')).catch(e => {
+  page.innerHTML = '<p class="loading">ParentPool could not reach Firebase. Check your connection and reload the page.</p>'; throw e; });
+// Changes need a connection. Without this check a save would wait silently until one returned.
+const CHANGES = /^(save|delete|remove|restore|send)/;
+const store = Object.fromEntries(Object.entries(source).map(([k, f]) => [k, source.demo || !CHANGES.test(k) ? f : async (...x) => {
+  if (!navigator.onLine) throw new Error('You are offline. Reconnect to save this.');
+  let t; const slow = new Promise((_, no) => { t = setTimeout(() => no(new Error(k === 'sendMail' ? 'This is taking longer than expected. The emails may still go out, so check before sending again.' : 'Your connection is slow. This may still save, so reload before trying again.')), k === 'sendMail' ? 70000 : 15000); });
+  try { return await Promise.race([f(...x), slow]); } finally { clearTimeout(t); }
+}]));
+function problem(e) {
+  if (/permission-denied/.test(e?.code)) return 'You do not have access to do that.';
+  if (/unavailable/.test(e?.code)) return 'ParentPool could not be reached. Check your connection and try again.';
+  return e?.message || 'Something went wrong. Nothing was saved.';
+}
 const METHODS = ['Zelle', 'Venmo', 'Other'];
 const FIRST_YEAR = 2026, thisYear = new Date().getFullYear();
 $('#foot').innerHTML = `ParentPool © ${thisYear > FIRST_YEAR ? FIRST_YEAR + '–' + thisYear : FIRST_YEAR} <a href="mailto:tundey@gmail.com">Tundey Akinsanya</a>`;
@@ -36,7 +50,7 @@ function form({ title, body, save, onSave, danger = false, ready }) {
     const bad = [...f.elements].find(x => !x.checkValidity());
     if (bad) { err.textContent = `${bad.closest('label')?.firstChild.textContent.trim() || 'A field'}: ${bad.validationMessage}`; bad.focus(); return; }
     const b = $('.actions button:last-child', d); err.textContent = ''; b.disabled = true;
-    try { await onSave(Object.fromEntries(new FormData(f)), f); close(); } catch (x) { console.error(x); err.textContent = x?.message || 'Something went wrong. Nothing was saved.'; }
+    try { await onSave(Object.fromEntries(new FormData(f)), f); close(); } catch (x) { console.error(x); err.textContent = problem(x); }
     b.disabled = false;
   };
   ready?.(f);
@@ -88,14 +102,14 @@ async function installApp() {
 }
 
 /* ---------- sign in ---------- */
-function login() {
+function login(why = '') {
   nav.innerHTML = '';
   const G = '<svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.500c3.500 0 6.700 1.200 9.200 3.600l6.900-6.900C35.900 2.400 30.500 0 24 0 14.600 0 6.500 5.400 2.600 13.200l8 6.200C12.400 13.700 17.700 9.500 24 9.500z"/><path fill="#4285F4" d="M47 24.600c0-1.600-.2-3.100-.4-4.600H24v9h12.900c-.6 3-2.200 5.500-4.700 7.200l7.700 6C44.400 38 47 31.800 47 24.600z"/><path fill="#FBBC05" d="M10.500 28.600a14.500 14.500 0 010-9.200l-8-6.200a24 24 0 000 21.600l8-6.200z"/><path fill="#34A853" d="M24 48c6.500 0 11.900-2.100 15.900-5.800l-7.700-6c-2.200 1.500-4.900 2.300-8.200 2.300-6.300 0-11.600-4.200-13.500-9.900l-8 6.200C6.500 42.600 14.600 48 24 48z"/></svg>';
   page.innerHTML = `<div class="door"><div class="side">${LOGO.replaceAll('class="', 'class="logo ')}<h1>Looking after our parents, together</h1><p>See what everyone has put in, what has been sent, and what is left in the pool.</p>
-  <button class="google">${G}Sign in with Google</button><p class="small muted">Only family members on the approved list can sign in.</p>
+  <button class="google">${G}Sign in with Google</button><p class="small muted">Only family members on the approved list can sign in.</p><p class="err" role="alert">${esc(why)}</p>
   ${store.demo ? `<div class="look"><h2>Preview</h2><p>Look around with a made-up family. Nothing is saved.</p><ul><li><button data-as="admin">Sam, an admin<small>Records payments and sends reminders</small></button></li><li><button data-as="member">Renee, a family member<small>Can look, but not change anything</small></button></li></ul></div>` : ''}</div>
   <div class="art">${doorArt()}</div></div>`;
-  $('.google', page).onclick = () => store.signIn('admin');
+  $('.google', page).onclick = async () => { const err = $('.door .err'); err.textContent = ''; try { await store.signIn('admin'); } catch (e) { console.error(e); err.textContent = problem(e); } };
   page.querySelectorAll('[data-as]').forEach(b => b.onclick = () => store.signIn(b.dataset.as));
 }
 
@@ -118,7 +132,7 @@ function dashboard() {
     !takers.length ? '' : unsent.length ? `Allowances for ${K.listNames(unsent.map(first))} have not been sent this month.` : 'This month’s allowances have been sent.'].join(' ');
   page.innerHTML = `<div class="band${user.admin ? '' : ' view'}">${poolArt(givers.map(p => !K.monthsBehind(p)))}<div class="wrap"><h1>${money(K.cashOnHand(pool))} in the pool</h1><p>${esc(said)}</p>
   ${user.admin ? '<div class="actions"><button class="go" data-new="contributors">Add a contribution</button><button data-new="recipients">Send an allowance</button></div>' : ''}</div></div>
-  <div class="wrap${user.admin ? '' : ' view'}"><section><div class="head"><h2>Contributors</h2><div class="actions"><p class="muted">${givers.length - late.length} of ${givers.length} paid for ${K.monthName(now)}</p>${user.admin && late.filter(p => p.email).length > 1 ? `<button data-remindall="1">Remind ${late.filter(p => p.email).length} people</button>` : ''}</div></div>${givers.length ? `<ul class="rows">${givers.map(p => row(p, 'contributors')).join('')}</ul>` : `<p class="empty">No contributors yet.${user.admin ? ' <a href="#people">Add people</a>' : ''}</p>`}</section>
+  <div class="wrap${user.admin ? '' : ' view'}"><section><div class="head"><h2>Contributors</h2><div class="actions"><p class="muted">${givers.length - late.length} of ${givers.length} paid for ${K.monthName(now)}</p>${user.admin && late.filter(p => p.email).length > 1 ? `<button data-remindall="1">Remind ${late.filter(p => p.email).length} people</button>` : ''}</div></div>${givers.length ? `<ul class="rows">${givers.map(p => row(p, 'contributors')).join('')}</ul>` : `<p class="empty">No contributors yet.${user.admin ? ` <a href="#people">Add people</a>${pool.recipients.length ? '' : ', or <a href="#backup">bring over your existing data</a>'}` : ''}</p>`}</section>
   <section><div class="head"><h2>Allowances</h2><p class="muted">${takers.length - unsent.length} of ${takers.length} sent for ${K.monthName(now)}</p></div>${takers.length ? `<ul class="rows">${takers.map(p => row(p, 'recipients')).join('')}</ul>` : `<p class="empty">No one receives an allowance yet.${user.admin ? ' <a href="#people">Add people</a>' : ''}</p>`}</section>
   <section><div class="head"><h2>Latest payments</h2><a href="#history">See all payments</a></div>${log(K.allPayments(pool).slice(0, 5), false)}</section></div>`;
   wire();
@@ -139,21 +153,8 @@ function history(id) {
 }
 
 /* ---------- payments ---------- */
-const letters = {
-  receipt: (p, x) => ({ to: p, subject: 'ParentPool: contribution received', text: [`Hello ${first(p)},`, `Your contribution of ${money(x.amount)} for ${K.monthYear(x.month)} was received on ${K.dayText(x.date)}.`, 'Thank you for supporting the parents!'] }),
-  sent: (p, to, x) => ({ to: p, subject: 'ParentPool: allowance sent', text: [`Hello ${first(p)},`, `The ${K.monthYear(x.month)} allowance of ${money(x.amount)} was sent to ${to.name} on ${K.dayText(x.date)}.`, 'Thank you for supporting the parents!'] }),
-  reminder: (p, pay, note, now = K.monthOf()) => {
-    const last = K.lastPayment(p), open = K.openMonths(p, now);
-    return { to: p, subject: 'ParentPool: contribution reminder', text: [`Hello ${first(p)},`,
-      `This is a friendly reminder that your ${open.length > 1 ? 'contributions' : 'contribution'} for ${K.monthList(open)} ${open.length > 1 ? 'have' : 'has'} not been recorded yet.${last ? ` Your last one was ${money(last.amount)} for ${K.monthYear(last.month)}, received on ${K.dayText(last.date)}.` : ''}`,
-      note, pay && `How to pay:\n${pay}`, 'If you have already sent it, please let us know.', 'Thank you for supporting the parents!'].filter(Boolean) };
-  },
-  summary: ({ send, skip }, month) => ({ subject: `ParentPool: ${send.length ? plural(send.length, 'reminder') + ' sent' : 'no reminders needed'}`, text: [
-    send.length ? `Reminded today:\n${send.map(p => `${p.name}, for ${K.monthList(K.openMonths(p, month))}`).join('\n')}` : skip.length ? 'No reminders were sent today.' : `Everyone has contributed for ${K.monthYear(month)}.`,
-    skip.length ? `Not reminded:\n${skip.map(x => `${x.person.name}, ${x.why}`).join('\n')}` : '', send.length ? 'If someone has already paid, add their payment so they are not reminded again.' : ''].filter(Boolean) })
-};
-const letterBox = m => `<div class="letter"><b>${esc(m.subject)}</b>${m.text.map(t => `<p>${esc(t)}</p>`).join('')}</div>`;
-const mailed = n => store.demo ? ` In the live app, ${n === 1 ? 'an email' : plural(n, 'email')} would go out now.` : ` ${plural(n, 'email')} sent.`;
+const letterBox = m => `<div class="letter"><b>${esc(m.subject)}</b>${m.text.map(t => `<p>${esc(t)}</p>`).join('')}<p><b>ParentPool</b></p></div>`;
+const mailed = ({ sent, failed }) => store.demo ? ` In the live app, ${sent === 1 ? 'an email' : plural(sent, 'email')} would go out now.` : `${sent ? ` ${plural(sent, 'email')} sent.` : ''}${failed.length ? ` The email to ${K.listNames(failed)} could not be sent.` : ''}`;
 
 // Adds a payment, or edits one. Months carry their year, so a January payment made in December is saved for the right January.
 function paymentForm(kind, id, old) {
@@ -184,14 +185,11 @@ function paymentForm(kind, id, old) {
     },
     onSave: async v => {
       const p = person(old ? start : v.who), x = { ...(old ? { id: old.id } : {}), month: v.month, date: v.date, amount: Number(v.amount), method: v.method, notes: v.notes.trim() };
-      await store.savePayment(kind, p.id, x);
-      let n = 0;
-      if (v.mail) {
-        const list = giving ? (p.email ? [letters.receipt(p, x)] : []) : active('contributors').filter(c => c.email).map(c => letters.sent(c, p, x));
-        // The payment is already saved here, so a failed email must not look like a failed save.
-        try { n = list.length ? await store.sendEmails(list) : 0; } catch (e) { console.error(e); await reload('Payment saved, but the email could not be sent.'); return; }
-      }
-      await reload(`${old ? 'Changes saved.' : giving ? `${first(p)}’s contribution saved.` : `${first(p)}’s allowance saved.`}${n ? mailed(n) : ''}`);
+      const paymentId = await store.savePayment(kind, p.id, x), said = old ? 'Changes saved.' : giving ? `${first(p)}’s contribution saved.` : `${first(p)}’s allowance saved.`;
+      let mail = '';
+      // The payment is already saved here, so a failed email must not look like a failed save.
+      if (v.mail && (!giving || p.email)) try { mail = mailed(await store.sendMail({ type: giving ? 'receipt' : 'sent', personId: p.id, paymentId })); } catch (e) { console.error(e); mail = ' The email could not be sent.'; }
+      await reload(said + mail);
     }
   });
 }
@@ -212,17 +210,17 @@ async function remind(id) {
         $('.actions .go', f).textContent = list.length > 1 ? `Send ${list.length} reminders` : 'Send reminder'; $('.actions .go', f).disabled = !list.length;
         if (!p) { box.innerHTML = '<p class="muted">Choose at least one person.</p>'; return; }
         const m = letters.reminder(p, f.pay.value.trim(), f.note.value.trim());
-        box.innerHTML = `${list.length > 1 ? `<label class="pick">Preview for<select>${list.map(x => opt(x.id, x.name, p.id)).join('')}</select></label>` : ''}<b>${esc(m.subject)}</b>${m.text.map(t => `<p>${esc(t)}</p>`).join('')}`;
+        box.innerHTML = `${list.length > 1 ? `<label class="pick">Preview for<select>${list.map(x => opt(x.id, x.name, p.id)).join('')}</select></label>` : ''}<b>${esc(m.subject)}</b>${m.text.map(t => `<p>${esc(t)}</p>`).join('')}<p><b>ParentPool</b></p>`;
       };
       f.addEventListener('input', show); f.chosen = chosen; show();
     },
     onSave: async (v, f) => {
       const list = f.chosen(), pay = v.pay.trim(), note = v.note.trim();
-      await store.sendEmails(list.map(p => letters.reminder(p, pay, note)));
-      // The emails have gone by now, so a problem saving these details must not invite a second send.
-      try { await store.markReminded(list.map(p => p.id)); if (pay !== howToPay) await store.saveSettings({ howToPay: pay }); } catch (e) { console.error(e); }
-      const names = K.listNames(list.map(first));
-      await reload(store.demo ? `In the live app, ${names} would get ${list.length > 1 ? 'these emails' : 'this email'} now.` : `Reminder sent to ${names}.`);
+      if (pay !== howToPay) await store.saveSettings({ howToPay: pay });
+      const { names: got, failed } = await store.sendMail({ type: 'reminder', ids: list.map(p => p.id), note });
+      if (!got.length) throw new Error('No email could be sent. Try again in a few minutes.');
+      const names = K.listNames(got);
+      await reload(store.demo ? `In the live app, ${names} would get ${list.length > 1 ? 'these emails' : 'this email'} now.` : `Reminder sent to ${names}.${failed.length ? ` The email to ${K.listNames(failed)} could not be sent.` : ''}`);
     }
   });
 }
@@ -261,7 +259,7 @@ async function reminders() {
   f.onsubmit = async e => {
     e.preventDefault(); const a = read(), b = $('.go', f); b.disabled = true; $('.err', f).textContent = '';
     try { await store.saveSettings({ auto: a, howToPay: f.pay.value.trim() }); await reload(a.on ? `Saved. The next reminders are set for ${K.dayText(R.upcoming(a, 1)[0].date)} at ${R.hourText(a.hour)}.${store.demo ? ' This preview will not send them.' : ''}` : 'Saved. Automatic reminders are off.'); }
-    catch (x) { console.error(x); $('.err', f).textContent = x?.message || 'Something went wrong. Nothing was saved.'; b.disabled = false; }
+    catch (x) { console.error(x); $('.err', f).textContent = problem(x); b.disabled = false; }
   };
   $('.see', f).onclick = () => {
     const [one] = R.upcoming(read(), 1), who = R.audience(pool, one), p = who.send[0];
@@ -305,7 +303,7 @@ function personForm(kind, p) {
     <label>Email${giving ? '' : ' (optional)'}<input name="email" type="email" maxlength="120" autocomplete="off" value="${esc(p?.email)}"></label><label>Phone (optional)<input name="phone" type="tel" maxlength="40" autocomplete="off" value="${esc(p?.phone)}"></label>
     <label class="wide">Preferred method<select name="method">${methods(m).map(x => opt(x, x, m)).join('')}</select></label></div>${giving ? '<p class="small muted">Without an email, they will not get confirmations or reminders.</p>' : ''}
     ${p ? `<label class="check"><input type="checkbox" name="active"${p.active === false ? '' : ' checked'}><span>Active</span></label><p class="small muted">Inactive people leave the dashboard and get no emails. Their payments still count.</p>${p.payments.length ? '' : '<div><button type="button" class="danger gone">Remove this person</button></div>'}` : ''}`,
-    ready: f => { const b = $('.gone', f); if (b) b.onclick = async () => { try { await store.removePerson(kind, p.id); $('.cancel', f).click(); await reload(`${p.name} removed.`); } catch (e) { $('.err', f).textContent = e.message; } }; },
+    ready: f => { const b = $('.gone', f); if (b) b.onclick = async () => { try { await store.removePerson(kind, p.id); $('.cancel', f).click(); await reload(`${p.name} removed.`); } catch (e) { $('.err', f).textContent = problem(e); } }; },
     onSave: async v => { const name = v.name.trim(); await store.savePerson(kind, { ...(p ? { id: p.id } : {}), name, email: v.email.trim().toLowerCase(), phone: v.phone.trim(), method: v.method, active: p ? !!v.active : true }); await reload(p ? 'Changes saved.' : `${name} added.`); } });
 }
 
@@ -313,19 +311,21 @@ function personForm(kind, p) {
 const sums = x => { const all = K.allPayments(x); return `<ul class="facts"><li><b>${x.contributors.length}</b>${x.contributors.length === 1 ? 'contributor' : 'contributors'}</li><li><b>${x.recipients.length}</b>${x.recipients.length === 1 ? 'recipient' : 'recipients'}</li><li><b>${all.length}</b>${all.length === 1 ? 'payment' : 'payments'}</li><li><b>${money(K.cashOnHand(x))}</b>in the pool</li></ul>`; };
 const moment = t => new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 async function backup() {
-  const copies = await store.listCopies(); if (!here('backup')) return;
+  const [copies, before] = await Promise.all([store.listCopies(), store.getOldPool()]); if (!here('backup')) return;
   page.innerHTML = `<div class="wrap"><section><h1>Backup</h1></section><section><div class="head"><h2>Download a backup</h2></div>${sums(pool)}<p>Saves every person and payment to one file. It includes names, emails and phone numbers, so keep it somewhere private. The sign-in list is not included.</p><div class="actions after"><button class="go" id="save">Download backup</button></div></section>
   <section><div class="head"><h2>Restore a backup</h2></div><p>Replaces every person and payment with what is in the file. Files exported from the old ParentPool work too. You will see what is in the file before anything changes.</p><div class="actions after"><label class="btn file">Choose a file<input type="file" id="file" accept=".json,application/json"></label></div><p class="err" id="bad" role="alert"></p></section>
+  ${before ? `<section><div class="head"><h2>Bring over the old app’s data</h2></div><p>Replaces every person and payment here with what is in the old ParentPool right now. The old app’s data is not changed. Until everyone has switched, payments added in the old app do not show up here by themselves.</p><div class="actions after"><button id="bring">See what would come over</button></div><p class="err" id="badold" role="alert"></p></section>` : ''}
   ${copies.length ? `<section><div class="head"><div><h2>Copies made before a restore</h2><p class="muted">Each restore keeps a copy of what it replaced.</p></div></div><ul class="rows">${copies.map((c, i) => `<li class="crew sign"><div><h3>${moment(c.made)}</h3></div><p>${plural(K.allPayments(c.pool).length, 'payment')}, ${money(K.cashOnHand(c.pool))} in the pool</p><div class="actions"><button data-copy="${i}">Restore this copy</button></div></li>`).join('')}</ul></section>` : ''}</div>`;
   $('#save').onclick = () => {
     const name = B.fileName(); if (store.demo) return toast(`The live app would download ${name} now.`);
     const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([JSON.stringify(B.pack(pool), null, 1)], { type: 'application/json' })), download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); toast(`Downloaded ${name}.`);
   };
-  $('#file').onchange = async e => { const file = e.target.files[0]; if (!file) return; $('#bad').textContent = ''; try { if (file.size > 5e6) throw new Error('That file is too large to be a ParentPool backup.'); confirmRestore(B.unpack(await file.text()), file.name); } catch (x) { $('#bad').textContent = x.message; } e.target.value = ''; };
+  $('#file').onchange = async e => { const file = e.target.files[0]; if (!file) return; $('#bad').textContent = ''; try { if (file.size > 5e6) throw new Error('That file is too large to be a ParentPool backup.'); confirmRestore(B.unpack(await file.text()), file.name); } catch (x) { $('#bad').textContent = problem(x); } e.target.value = ''; };
+  if (before) $('#bring').onclick = () => { try { confirmRestore(B.unpack(before), 'the old ParentPool'); } catch (x) { $('#badold').textContent = x.message; } };
   page.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => { const c = copies[b.dataset.copy]; confirmRestore({ pool: c.pool, odd: [] }, `the copy from ${moment(c.made)}`); });
 }
 function confirmRestore({ pool: next, old, odd }, from) {
-  form({ title: 'Restore this backup?', save: 'Replace everything', danger: true, body: `<p class="muted">From ${esc(from)}${old ? ', exported by the old app' : ''}</p>${sums(next)}
+  form({ title: 'Restore this backup?', save: 'Replace everything', danger: true, body: `<p class="muted">From ${esc(from)}${old && from !== 'the old ParentPool' ? ', exported by the old app' : ''}</p>${sums(next)}
   ${odd.length ? `<div class="note"><b>Check ${odd.length === 1 ? 'this payment' : `these ${odd.length} payments`} after restoring.</b> The month is more than six months from the date, so the year may be wrong.<ul>${odd.slice(0, 8).map(o => `<li>${esc(o.name)}: ${money(o.amount)} for ${K.monthYear(o.month)}, dated ${K.dayText(o.date)}</li>`).join('')}${odd.length > 8 ? `<li>and ${odd.length - 8} more</li>` : ''}</ul></div>` : ''}<p>This replaces what is there now: ${plural(K.allPayments(pool).length, 'payment')} and ${money(K.cashOnHand(pool))} in the pool. A copy is kept on this page.</p>`,
     onSave: async () => { await store.restorePool(next); await reload('Backup restored.'); } });
 }
@@ -343,8 +343,18 @@ function route() {
   last = hash || 'dashboard';
 }
 addEventListener('hashchange', route);
-store.onUser(async u => {
+store.onUser(async (u, why) => {
   const fresh = !!u && !user; user = u;
-  if (u) pool = await store.getPool(); else last = '';
+  if (!u) { last = ''; pool = null; login(why); return; }
+  if (!pool) page.innerHTML = '<p class="loading">Loading ParentPool</p>';
+  try { pool = await store.getPool(); } catch (e) { console.error(e); page.innerHTML = `<p class="loading">${esc(problem(e))}</p>`; return; }
   route(); if (fresh) scrollTo(0, 0);
+});
+// Someone else may have added a payment while this was in the background. Never redraws over something half typed.
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden) { hiddenAt = Date.now(); return; }
+  const busy = () => $('dialog') || location.hash === '#reminders';
+  if (store.demo || !user || !pool || busy() || Date.now() - hiddenAt < 60000) return;
+  try { const next = await store.getPool(); if (user && !busy()) { pool = next; route(); } } catch (e) { console.warn(e); }
 });

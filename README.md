@@ -1,11 +1,36 @@
 # ParentPool
 
-A shared ledger for a family that supports its parents: what everyone puts in, which allowances are sent, and what is left. Plain HTML, CSS and JavaScript with no build step.
+A shared ledger for a family that supports its parents: what everyone puts in, which allowances are sent, and what is left. Plain HTML, CSS and JavaScript on Firebase, with no build step.
 
-Version 3 is a rewrite in progress. The screens run on a made-up family (`js/store-demo.js`), and nothing is saved. The Firebase store and the email function's security fix are still to come.
+Add `?preview` to the address to look around with a made-up family. No account is needed and nothing is saved.
+
+## Set up Firebase (once)
+
+You need the Firebase CLI (`npm install -g firebase-tools`, then `firebase login`) and the Blaze plan. The project is already named in `.firebaserc`.
+
+1. **Keep a copy of the current database rules.** Firebase console > Firestore Database > Rules. Copy everything into a text file, in case you need to go back.
+2. **Publish the new rules:** `firebase deploy --only firestore:rules`. They cover the old app too, so it keeps working. Do this again whenever `firestore.rules` changes. Pushing to GitHub does not publish them.
+3. **Publish the email functions:** `cd functions && npm install && cd ..`, then `firebase deploy --only functions`. Answer yes if it asks to turn on Cloud Scheduler, or to delete `helloWorld`, a leftover sample. The Resend key (`RESEND_API_KEY`) is already saved from the old app. If it asks for one, use a key from resend.com.
+4. **Try it on your computer before switching:** run `npx serve` in this folder and open the `localhost` address it shows. This is the live app with your real database.
+5. **Bring over the data:** Backup > Bring over the old app's data. Check the balance and the number of payments against the old app.
+6. **Switch over:** merge `version_3` into `main`. Then bring the data over once more, in case payments were added in the old app in the meantime.
+7. **Turn on automatic reminders** on the Reminders page.
+
+Once everyone has switched, delete the `sendEmail` function and the `pools` block in `firestore.rules`.
+
+## Who can do what
+
+Everyone on the sign-in list can see the pool. Only admins can change anything or send email. The list is in Firestore at `config/settings` and can be edited on the People page. `firestore.rules` and the email functions both enforce it.
+
+## Files
 
 - `js/calc.js` has every sum and date rule. Months are saved as `2026-12` and days as `2026-12-28`, so neither can shift with a timezone.
-- `js/backup.js` reads and checks backup files, including exports from the old app.
+- `js/letters.js` has the wording of every email. The app previews them and the functions send them.
 - `js/remind.js` decides when automatic reminders go out and who gets one. Times are Eastern.
-- `js/app.js` draws the screens.
-- Run the tests with `node --test tests/*.test.mjs`.
+- `js/backup.js` reads and checks backup files, including exports from the old app.
+- `js/store-firebase.js` talks to Firebase. `js/store-demo.js` is the made-up family.
+- `functions/` has the email functions. `functions/shared/` is copied from `js/` by `node functions/sync.mjs`, which runs before each deploy. Do not edit the copies.
+
+## Tests
+
+`node --test tests/*.test.mjs`. The database rules have their own test in `tests/rules.emulator.mjs`, which needs Java. The steps are at the top of that file.

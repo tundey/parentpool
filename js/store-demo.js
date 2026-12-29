@@ -1,5 +1,5 @@
 // Preview mode: a made-up family held in memory. Nothing is saved and no email is sent.
-// The live version, store-firebase.js, will offer the same functions.
+// store-firebase.js offers the same functions for the live app.
 import { monthOf, addMonths } from './calc.js';
 const clone = x => JSON.parse(JSON.stringify(x));
 const id = () => Math.random().toString(36).slice(2, 12);
@@ -42,16 +42,20 @@ export const getPool = async () => clone(pool);
 export async function savePayment(kind, pid, payment) {
   const list = find(kind, pid).payments, i = list.findIndex(p => p.id === payment.id);
   if (i < 0) list.push({ ...payment, id: id() }); else list[i] = { ...payment };
-  touch();
+  touch(); return payment.id || list.at(-1).id;
 }
 export async function deletePayment(kind, pid, paymentId) {
   const p = find(kind, pid); p.payments = p.payments.filter(x => x.id !== paymentId);
   touch();
 }
-export const sendEmails = async list => list.length;
+// Nothing is sent. This only says how many emails the live app would have sent.
+export async function sendMail({ type, ids = [] }) {
+  if (type === 'reminder') { const at = new Date().toISOString(); pool.contributors.filter(p => ids.includes(p.id)).forEach(p => { p.reminded = at; }); }
+  return { sent: type === 'reminder' ? ids.length : type === 'receipt' ? 1 : pool.contributors.filter(p => p.active !== false && p.email).length, names: pool.contributors.filter(p => ids.includes(p.id)).map(p => p.name.split(' ')[0]), failed: [] };
+}
+export const getOldPool = async () => null;
 export const getSettings = async () => ({ ...settings });
 export const saveSettings = async s => { Object.assign(settings, s); };
-export const markReminded = async ids => { const at = new Date().toISOString(); pool.contributors.filter(p => ids.includes(p.id)).forEach(p => { p.reminded = at; }); };
 
 export async function savePerson(kind, p) {
   const now = p.id && find(kind, p.id);

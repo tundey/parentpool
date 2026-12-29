@@ -1,0 +1,82 @@
+// Everything that talks to Firebase. store-demo.js offers the same functions for preview mode.
+import { firebaseConfig } from './config.js';
+import { poolFrom, payment, details, personDoc } from './shape.js';
+const V = 'https://www.gstatic.com/firebasejs/13.5.1/';
+const [{ initializeApp }, A, S, F] = await Promise.all(['app', 'auth', 'firestore', 'functions'].map(m => import(`${V}firebase-${m}.js`)));
+const app = initializeApp(firebaseConfig), auth = A.getAuth(app), db = S.getFirestore(app), functions = F.getFunctions(app);
+const { doc, collection, getDoc, getDocs, updateDoc, setDoc, writeBatch, arrayUnion, arrayRemove, FieldPath } = S;
+const people = collection(db, 'people'), access = doc(db, 'config', 'settings'), settings = doc(db, 'admin', 'settings');
+const newId = () => doc(people).id;
+let admin = false;
+
+export const demo = false;
+// The sign-in list is the same one the old app uses, so both let in the same people.
+export const onUser = fn => A.onAuthStateChanged(auth, async u => {
+  admin = false; if (!u) return fn(null, refused);
+  refused = '';
+  try {
+    const { allowedEmails = [], adminEmails = [] } = (await getDoc(access)).data() || {};
+    if (!allowedEmails.includes(u.email)) throw { code: 'permission-denied' };
+    admin = adminEmails.includes(u.email);
+  } catch (e) {
+    refused = e.code === 'permission-denied' ? `${u.email} is not on the family list. Ask an admin to add it, or sign in with another account.` : 'ParentPool could not check your account. Check your connection and sign in again.';
+    return A.signOut(auth);
+  }
+  if (auth.currentUser?.uid === u.uid) fn({ name: u.displayName || u.email.split('@')[0], email: u.email, admin });
+});
+let refused = '';
+export async function signIn() {
+  const g = new A.GoogleAuthProvider(); g.setCustomParameters({ prompt: 'select_account' });
+  try { await A.signInWithPopup(auth, g); } catch (e) {
+    if (['auth/popup-closed-by-user', 'auth/cancelled-popup-request'].includes(e.code)) return;
+    if (e.code === 'auth/popup-blocked') throw new Error('Your browser blocked the Google window. Allow pop-ups for this site and try again.');
+    if (e.code === 'auth/unauthorized-domain') throw new Error('This web address is not on the Firebase list of authorized domains yet.');
+    throw e;
+  }
+}
+export const signOut = () => { refused = ''; return A.signOut(auth); };
+
+export async function getPool() {
+  const [list, reminded] = await Promise.all([getDocs(people), admin ? getDoc(doc(db, 'admin', 'reminded')) : null]);
+  return poolFrom(list.docs.map(d => ({ ...d.data(), id: d.id })), reminded?.data());
+}
+export async function savePayment(kind, pid, x) { const id = x.id || newId(); await updateDoc(doc(people, pid), new FieldPath('payments', id), payment(x)); return id; }
+export const deletePayment = (kind, pid, id) => updateDoc(doc(people, pid), new FieldPath('payments', id), S.deleteField());
+
+export async function savePerson(kind, p) {
+  const { order, ...rest } = details(kind, p);
+  if (p.id) return updateDoc(doc(people, p.id), rest);
+  const top = Math.max(0, ...(await getDocs(people)).docs.map(d => d.data()).filter(d => d.kind === kind).map(d => d.order || 0));
+  await setDoc(doc(people), { ...rest, order: top + 1, payments: {} });
+}
+export const removePerson = (kind, pid) => S.runTransaction(db, async t => {
+  const ref = doc(people, pid), d = await t.get(ref);
+  if (Object.keys(d.data()?.payments || {}).length) throw new Error('This person has payments. Mark them as inactive instead.');
+  t.delete(ref);
+});
+export function saveOrder(kind, ids) { const b = writeBatch(db); ids.forEach((id, i) => b.update(doc(people, id), { order: i + 1 })); return b.commit(); }
+
+export async function listSignIns() {
+  const { allowedEmails = [], adminEmails = [] } = (await getDoc(access)).data() || {};
+  return allowedEmails.map(email => ({ email, admin: adminEmails.includes(email) })).sort((a, b) => b.admin - a.admin || a.email.localeCompare(b.email));
+}
+export const saveSignIn = ({ email, admin: yes }) => updateDoc(access, { allowedEmails: arrayUnion(email), adminEmails: yes ? arrayUnion(email) : arrayRemove(email) });
+export const removeSignIn = email => updateDoc(access, { allowedEmails: arrayRemove(email), adminEmails: arrayRemove(email) });
+
+export const getSettings = async () => (await getDoc(settings)).data() || {};
+export const saveSettings = s => setDoc(settings, s, { merge: true });
+// The email functions write each email themselves from the saved data. This only says which ones to send.
+export const sendMail = async request => (await F.httpsCallable(functions, 'mail')(request)).data;
+
+// Keeps a copy of what is there now, then replaces it. All of it happens together or not at all.
+export async function restorePool(next) {
+  const now = await getDocs(people), b = writeBatch(db);
+  if (now.size) b.set(doc(collection(db, 'copies')), { made: new Date().toISOString(), pool: JSON.stringify(poolFrom(now.docs.map(d => ({ ...d.data(), id: d.id })))) });
+  const keep = new Set();
+  for (const kind of ['contributors', 'recipients']) for (const p of next[kind]) { keep.add(p.id); b.set(doc(people, p.id), personDoc(kind, p)); }
+  now.docs.forEach(d => { if (!keep.has(d.id)) b.delete(d.ref); });
+  await b.commit();
+}
+export const listCopies = async () => (await getDocs(S.query(collection(db, 'copies'), S.orderBy('made', 'desc'), S.limit(10)))).docs.map(d => ({ id: d.id, made: d.data().made, pool: JSON.parse(d.data().pool) }));
+// The old app keeps everything in one document. It is only ever read here.
+export async function getOldPool() { const d = await getDoc(doc(db, 'pools', 'main-pool')); return d.exists() ? JSON.stringify(d.data()) : null; }

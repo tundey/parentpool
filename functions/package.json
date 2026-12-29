@@ -1,6 +1,6 @@
 {
   "name": "functions",
-  "description": "Cloud Functions for Firebase",
+  "description": "ParentPool email functions",
   "scripts": {
     "serve": "firebase emulators:start --only functions",
     "shell": "firebase functions:shell",
@@ -20,5 +20,6 @@
   "devDependencies": {
     "firebase-functions-test": "^3.4.1"
   },
-  "private": true
+  "private": true,
+  "type": "module"
 }

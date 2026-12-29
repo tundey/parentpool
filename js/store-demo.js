@@ -10,23 +10,26 @@ const run = (amount, day, method, from, to, notes = {}) => Array.from({ length: 
   const back = from - i, month = addMonths(now, -back);
   return { id: id(), month, date: `${month}-${String(day).padStart(2, '0')}`, amount, method, notes: notes[back] || '' };
 });
-const pool = {
+let pool = {
   updated: new Date().toISOString(),
   contributors: [
-    { id: 'c1', name: 'Sam Carter', email: 'sam@example.com', method: 'Zelle', order: 1, payments: run(300, 1, 'Zelle', 13, 0) },
-    { id: 'c2', name: 'Renee Carter', email: 'renee@example.com', method: 'Venmo', order: 2, payments: run(250, 1, 'Venmo', 13, 0, { 4: 'Sent from the joint account' }) },
-    { id: 'c3', name: 'Marcus Carter', email: 'marcus@example.com', method: 'Zelle', order: 3, payments: run(250, 5, 'Zelle', 13, 1) },
-    { id: 'c4', name: 'Joy Bennett', email: 'joy@example.com', method: 'Venmo', order: 4, payments: run(200, 9, 'Venmo', 13, 3) }
+    { id: 'c1', name: 'Sam Carter', email: 'sam@example.com', phone: '(301) 555-0111', method: 'Zelle', order: 1, payments: run(300, 1, 'Zelle', 13, 0) },
+    { id: 'c2', name: 'Renee Carter', email: 'renee@example.com', phone: '(301) 555-0122', method: 'Venmo', order: 2, payments: run(250, 1, 'Venmo', 13, 0, { 4: 'Sent from the joint account' }) },
+    { id: 'c3', name: 'Marcus Carter', email: 'marcus@example.com', phone: '(410) 555-0133', method: 'Zelle', order: 3, payments: run(250, 5, 'Zelle', 13, 1) },
+    { id: 'c4', name: 'Joy Bennett', email: 'joy@example.com', phone: '(202) 555-0144', method: 'Venmo', order: 4, payments: run(200, 9, 'Venmo', 13, 3) }
   ],
   recipients: [
-    { id: 'r1', name: 'Rose Carter', email: 'rose@example.com', method: 'Zelle', order: 1, payments: run(450, 12, 'Zelle', 13, 1) },
-    { id: 'r2', name: 'Walter Carter', email: '', method: 'Other', order: 2, payments: run(400, 12, 'Other', 13, 1, { 1: 'Cash, dropped off in person' }) }
+    { id: 'r1', name: 'Rose Carter', email: 'rose@example.com', phone: '(301) 555-0155', method: 'Zelle', order: 1, payments: run(450, 12, 'Zelle', 13, 1) },
+    { id: 'r2', name: 'Walter Carter', email: '', phone: '', method: 'Other', order: 2, payments: run(400, 12, 'Other', 13, 1, { 1: 'Cash, dropped off in person' }) }
   ]
 };
 const people = {
   admin: { name: 'Sam Carter', email: 'sam@example.com', admin: true },
   member: { name: 'Renee Carter', email: 'renee@example.com', admin: false }
 };
+let signIns = [{ email: 'sam@example.com', admin: true }, { email: 'renee@example.com', admin: false }, { email: 'marcus@example.com', admin: false }];
+const copies = [];
+const touch = () => { pool.updated = new Date().toISOString(); };
 const find = (kind, pid) => pool[kind].find(p => p.id === pid);
 
 let user = null, tell = () => {};
@@ -38,10 +41,30 @@ export const getPool = async () => clone(pool);
 export async function savePayment(kind, pid, payment) {
   const list = find(kind, pid).payments, i = list.findIndex(p => p.id === payment.id);
   if (i < 0) list.push({ ...payment, id: id() }); else list[i] = { ...payment };
-  pool.updated = new Date().toISOString();
+  touch();
 }
 export async function deletePayment(kind, pid, paymentId) {
   const p = find(kind, pid); p.payments = p.payments.filter(x => x.id !== paymentId);
-  pool.updated = new Date().toISOString();
+  touch();
 }
 export const sendEmails = async list => list.length;
+
+export async function savePerson(kind, p) {
+  const now = p.id && find(kind, p.id);
+  if (now) Object.assign(now, p); else pool[kind].push({ ...p, id: id(), payments: [], order: Math.max(0, ...pool[kind].map(x => x.order || 0)) + 1 });
+  touch();
+}
+// Refuses while there are payments, because removing them would change the balance.
+export async function removePerson(kind, pid) {
+  if (find(kind, pid).payments.length) throw new Error('This person has payments. Mark them as inactive instead.');
+  pool[kind] = pool[kind].filter(p => p.id !== pid); touch();
+}
+export async function saveOrder(kind, ids) { pool[kind].forEach(p => { p.order = ids.indexOf(p.id) + 1; }); touch(); }
+
+export const listSignIns = async () => clone(signIns).sort((a, b) => b.admin - a.admin || a.email.localeCompare(b.email));
+export async function saveSignIn({ email, admin }) { signIns = [...signIns.filter(s => s.email !== email), { email, admin }]; }
+export async function removeSignIn(email) { signIns = signIns.filter(s => s.email !== email); }
+
+// Keeps a copy of what is there now before replacing it.
+export async function restorePool(next) { copies.unshift({ id: id(), made: new Date().toISOString(), pool: clone(pool) }); pool = clone(next); touch(); }
+export const listCopies = async () => clone(copies);

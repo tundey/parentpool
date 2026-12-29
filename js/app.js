@@ -1,5 +1,6 @@
 import * as K from './calc.js';
 import * as I from './install.js';
+import * as B from './backup.js';
 import * as store from './store-demo.js';   // store-firebase.js takes over once the screens are approved
 
 const $ = (s, r = document) => r.querySelector(s), page = $('#page'), nav = $('#nav');
@@ -7,6 +8,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const money = n => (n < 0 ? '−$' : '$') + Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 });
 const first = p => p.name.split(' ')[0];
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+const active = kind => K.inOrder(pool[kind]).filter(p => p.active !== false);
 const METHODS = ['Zelle', 'Venmo', 'Other'];
 const FIRST_YEAR = 2026, thisYear = new Date().getFullYear();
 $('#foot').innerHTML = `ParentPool © ${thisYear > FIRST_YEAR ? FIRST_YEAR + '–' + thisYear : FIRST_YEAR} <a href="mailto:tundey@gmail.com">Tundey Akinsanya</a>`;
@@ -66,7 +68,7 @@ function drawNav(view) {
   const letters = user.name.split(/\s+/).map(w => w[0]).slice(0, 2).join('');
   nav.innerHTML = `${store.demo ? `<div class="preview"><span>Preview with a made-up family, seen as ${user.admin ? 'an admin' : 'a family member'}. Nothing is saved.</span><button class="text swap">See it as ${user.admin ? 'a family member' : 'an admin'}</button></div>` : ''}
   <div class="wrap"><a href="#dashboard" aria-label="ParentPool dashboard">${LOGO}</a>
-  <nav aria-label="Main">${[['dashboard', 'Dashboard'], ['history', 'History']].map(([h, t]) => `<a href="#${h}"${h === view ? ' aria-current="page"' : ''}>${t}</a>`).join('')}</nav>
+  <nav aria-label="Main">${[['dashboard', 'Dashboard'], ['history', 'History'], ...(user.admin ? [['people', 'People'], ['backup', 'Backup']] : [])].map(([h, t]) => `<a href="#${h}"${h === view ? ' aria-current="page"' : ''}>${t}</a>`).join('')}</nav>
   <div class="menu"><button aria-expanded="false" aria-label="${esc(user.name)}, account menu"><span class="face" aria-hidden="true">${esc(letters)}</span><span class="myname">${esc(user.name)}</span><svg width="12" height="8" viewBox="0 0 12 8" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M1 1.500l5 5 5-5"/></svg></button>
   <div class="drop" hidden><p class="small muted">${esc(user.email)}</p><div class="modes" role="group" aria-label="Colors">Colors<span>${MODES.map(([k, t]) => `<button data-pick="${k}" aria-pressed="${k === window.colors.get()}">${t}</button>`).join('')}</span></div>${I.installed() ? '' : '<button class="inst">Install app</button>'}<button class="out">Log out</button></div></div></div>`;
   const b = $('.menu>button', nav), m = $('.drop', nav), show = on => { m.hidden = !on; b.setAttribute('aria-expanded', on); };
@@ -109,14 +111,14 @@ function row(p, kind) {
   ${user.admin ? `<div class="actions">${giving ? `${behind && p.email ? `<button data-remind="${esc(p.id)}">Remind</button>` : ''}<button data-add="${esc(p.id)}">Add payment</button>` : `<button data-add="${esc(p.id)}">Send allowance</button>`}</div>` : ''}</li>`;
 }
 function dashboard() {
-  const now = K.monthOf(), givers = K.inOrder(pool.contributors), takers = K.inOrder(pool.recipients), late = givers.filter(p => K.monthsBehind(p)), unsent = takers.filter(p => K.monthsBehind(p));
+  const now = K.monthOf(), givers = active('contributors'), takers = active('recipients'), late = givers.filter(p => K.monthsBehind(p)), unsent = takers.filter(p => K.monthsBehind(p));
   const said = [
     !givers.length ? '' : !late.length ? `Everyone has contributed for ${K.monthName(now)}.` : late.length === givers.length ? `No one has contributed for ${K.monthName(now)} yet.` : `Still waiting on ${K.listNames(late.map(first))} for ${K.monthName(now)}.`,
     !takers.length ? '' : unsent.length ? `Allowances for ${K.listNames(unsent.map(first))} have not been sent this month.` : 'This month’s allowances have been sent.'].join(' ');
   page.innerHTML = `<div class="band${user.admin ? '' : ' view'}">${poolArt(givers.map(p => !K.monthsBehind(p)))}<div class="wrap"><h1>${money(K.cashOnHand(pool))} in the pool</h1><p>${esc(said)}</p>
   ${user.admin ? '<div class="actions"><button class="go" data-new="contributors">Add a contribution</button><button data-new="recipients">Send an allowance</button></div>' : ''}</div></div>
-  <div class="wrap${user.admin ? '' : ' view'}"><section><div class="head"><h2>Contributors</h2><p class="muted">${givers.length - late.length} of ${givers.length} paid for ${K.monthName(now)}</p></div>${givers.length ? `<ul class="rows">${givers.map(p => row(p, 'contributors')).join('')}</ul>` : '<p class="empty">No contributors yet.</p>'}</section>
-  <section><div class="head"><h2>Allowances</h2><p class="muted">${takers.length - unsent.length} of ${takers.length} sent for ${K.monthName(now)}</p></div>${takers.length ? `<ul class="rows">${takers.map(p => row(p, 'recipients')).join('')}</ul>` : '<p class="empty">No recipients yet.</p>'}</section>
+  <div class="wrap${user.admin ? '' : ' view'}"><section><div class="head"><h2>Contributors</h2><p class="muted">${givers.length - late.length} of ${givers.length} paid for ${K.monthName(now)}</p></div>${givers.length ? `<ul class="rows">${givers.map(p => row(p, 'contributors')).join('')}</ul>` : `<p class="empty">No contributors yet.${user.admin ? ' <a href="#people">Add people</a>' : ''}</p>`}</section>
+  <section><div class="head"><h2>Allowances</h2><p class="muted">${takers.length - unsent.length} of ${takers.length} sent for ${K.monthName(now)}</p></div>${takers.length ? `<ul class="rows">${takers.map(p => row(p, 'recipients')).join('')}</ul>` : `<p class="empty">No one receives an allowance yet.${user.admin ? ' <a href="#people">Add people</a>' : ''}</p>`}</section>
   <section><div class="head"><h2>Latest payments</h2><a href="#history">See all payments</a></div>${log(K.allPayments(pool).slice(0, 5), false)}</section></div>`;
   wire();
 }
@@ -145,8 +147,8 @@ const mailed = n => store.demo ? ` In the live app, ${n === 1 ? 'an email' : plu
 
 // Adds a payment, or edits one. Months carry their year, so a January payment made in December is saved for the right January.
 function paymentForm(kind, id, old) {
-  const giving = kind === 'contributors', people = K.inOrder(pool[kind]), now = K.monthOf();
-  if (!people.length) return toast(giving ? 'There are no contributors yet.' : 'There are no recipients yet.');
+  const giving = kind === 'contributors', people = old ? K.inOrder(pool[kind]) : active(kind), now = K.monthOf();
+  if (!people.length) { location.hash = 'people'; return toast(giving ? 'Add a contributor first.' : 'Add someone who receives an allowance first.'); }
   const start = id || (people.find(p => K.monthsBehind(p)) || people[0]).id;
   const months = m => { const list = K.lastMonths(K.addMonths(now, 12), 25); if (!list.includes(m)) list.push(m); return list.sort().map(x => opt(x, `${K.monthName(x).slice(0, 3)} ${x.slice(0, 4)}`, m)).join(''); };
   form({
@@ -160,7 +162,7 @@ function paymentForm(kind, id, old) {
       const fill = () => {
         const p = person(f.who.value), last = K.lastPayment(p);
         f.month.innerHTML = months(old?.month || K.nextMonth(p)); f.amount.value = old?.amount ?? last?.amount ?? '';
-        const m = old?.method || p.method || 'Zelle'; f.method.innerHTML = METHODS.map(x => opt(x, x, m)).join('');
+        const m = old?.method || p.method || 'Zelle'; f.method.innerHTML = methods(m).map(x => opt(x, x, m)).join('');
         if (!old) { $('.check', f).hidden = giving && !p.email; $('.check span', f).textContent = giving ? `Email ${first(p)} a confirmation` : 'Email the contributors'; }
         check();
       };
@@ -175,7 +177,7 @@ function paymentForm(kind, id, old) {
       await store.savePayment(kind, p.id, x);
       let n = 0;
       if (v.mail) {
-        const list = giving ? (p.email ? [letters.receipt(p, x)] : []) : pool.contributors.filter(c => c.email).map(c => letters.sent(c, p, x));
+        const list = giving ? (p.email ? [letters.receipt(p, x)] : []) : active('contributors').filter(c => c.email).map(c => letters.sent(c, p, x));
         // The payment is already saved here, so a failed email must not look like a failed save.
         try { n = list.length ? await store.sendEmails(list) : 0; } catch (e) { console.error(e); await reload('Payment saved, but the email could not be sent.'); return; }
       }
@@ -196,13 +198,76 @@ function wire() {
   on('delete', id => { const x = pay(id); form({ title: 'Delete this payment?', save: 'Delete payment', danger: true, body: `<p>${esc(x.person.name)}, ${money(x.amount)} for ${K.monthYear(x.month)}. The pool balance will change. This cannot be undone.</p>`, onSave: async () => { await store.deletePayment(x.kind, x.person.id, x.id); await reload('Payment deleted.'); } }); });
 }
 
+/* ---------- people ---------- */
+// A method saved by the old app that is not on the list stays available for that person.
+const methods = now => !now || METHODS.includes(now) ? METHODS : [...METHODS, now];
+const GROUPS = { contributors: ['Contributors', 'Add a contributor', 'They put money into the pool.'], recipients: ['Allowances', 'Add a recipient', 'They receive an allowance from the pool.'] };
+const contact = p => [p.email, p.phone].filter(Boolean).map(esc).join('<br>') || 'No email or phone';
+function group(kind) {
+  const [title, add, about] = GROUPS[kind], list = active(kind), gone = K.inOrder(pool[kind]).filter(p => p.active === false);
+  const line = (p, i) => `<li class="crew${i < 0 ? ' gone' : ''}"><div><h3>${esc(p.name)}</h3><p class="small muted">${p.payments.length ? `<a href="#history-${esc(p.id)}">${plural(p.payments.length, 'payment')}</a>` : 'No payments yet'}</p></div><p class="small">${contact(p)}</p><p class="small">Prefers ${esc(p.method === 'Other' ? 'another method' : p.method)}</p>
+  <div class="actions">${i < 0 || list.length < 2 ? '' : `<button class="arrow" data-up="${esc(p.id)}" aria-label="Move ${esc(p.name)} up"${i ? '' : ' disabled'}>↑</button><button class="arrow" data-down="${esc(p.id)}" aria-label="Move ${esc(p.name)} down"${i < list.length - 1 ? '' : ' disabled'}>↓</button>`}<button data-person="${esc(p.id)}" aria-label="Edit ${esc(p.name)}">Edit</button></div></li>`;
+  return `<section><div class="head"><div><h2>${title}</h2><p class="muted">${about}</p></div><button data-newperson="${kind}">${add}</button></div>${list.length ? `<ul class="rows">${list.map(line).join('')}</ul>` : '<p class="empty">No one here yet.</p>'}
+  ${gone.length ? `<details><summary>No longer active (${gone.length})</summary><ul class="rows">${gone.map(p => line(p, -1)).join('')}</ul></details>` : ''}</section>`;
+}
+async function people() {
+  const list = await store.listSignIns(); if (!here('people')) return;
+  page.innerHTML = `<div class="wrap"><section><h1>People</h1></section>${group('contributors')}${group('recipients')}
+  <section><div class="head"><div><h2>Who can sign in</h2><p class="muted">Only these Google accounts can open ParentPool. Being on the lists above does not let someone sign in.</p></div><button id="newsign">Allow someone</button></div>
+  <ul class="rows">${list.map(s => `<li class="crew sign"><div><h3>${esc(s.email)}</h3></div><p>${s.admin ? 'Admin, can change everything' : 'Family member, can only look'}</p><div class="actions">${s.email === user.email ? '<span class="muted small">This is you</span>' : `<button data-role="${esc(s.email)}">${s.admin ? 'Make family member' : 'Make admin'}</button><button class="danger" data-unsign="${esc(s.email)}">Remove</button>`}</div></li>`).join('')}</ul></section></div>`;
+  wire();
+  const on = (key, fn) => page.querySelectorAll(`[data-${key}]`).forEach(b => b.onclick = () => fn(b.dataset[key]));
+  on('newperson', kind => personForm(kind)); on('person', id => personForm(kindOf(id), person(id)));
+  const move = async (id, by) => { const kind = kindOf(id), ids = active(kind).map(p => p.id), i = ids.indexOf(id); ids.splice(i, 1); ids.splice(i + by, 0, id);
+    await store.saveOrder(kind, [...ids, ...pool[kind].filter(p => p.active === false).map(p => p.id)]); pool = await store.getPool(); await people();
+    const [a, b] = [by < 0 ? 'up' : 'down', by < 0 ? 'down' : 'up'].map(k => page.querySelector(`[data-${k}="${CSS.escape(id)}"]`)); (a?.disabled ? b : a)?.focus(); };
+  on('up', id => move(id, -1)); on('down', id => move(id, 1));
+  on('role', email => { const s = list.find(x => x.email === email);
+    form({ title: s.admin ? 'Make this person a family member?' : 'Make this person an admin?', save: s.admin ? 'Make family member' : 'Make admin', body: `<p>${esc(email)} will ${s.admin ? 'still see everything, but will not be able to change anything.' : 'be able to record and delete payments, change people, and restore backups.'}</p>`, onSave: async () => { await store.saveSignIn({ email, admin: !s.admin }); await reload('Saved.'); } }); });
+  on('unsign', email => form({ title: 'Remove this sign-in?', save: 'Remove sign-in', danger: true, body: `<p>${esc(email)} will no longer be able to open ParentPool. Their payments stay.</p>`, onSave: async () => { await store.removeSignIn(email); await reload('Sign-in removed.'); } }));
+  $('#newsign').onclick = () => form({ title: 'Allow someone to sign in', save: 'Allow sign-in', body: `<label>Google account email<input name="email" type="email" required maxlength="120" autocomplete="off"></label><label class="check"><input type="checkbox" name="admin"><span>Admin: can record payments and change people</span></label>`,
+    onSave: async v => { const email = v.email.trim().toLowerCase(); if (list.some(s => s.email === email)) throw new Error('That email can already sign in.'); await store.saveSignIn({ email, admin: !!v.admin }); await reload(`${email} can now sign in.`); } });
+}
+function personForm(kind, p) {
+  const giving = kind === 'contributors', m = p?.method || 'Zelle';
+  form({ title: p ? `Edit ${p.name}` : GROUPS[kind][1], save: p ? 'Save changes' : 'Add', body: `<div class="fields"><label class="wide">Name<input name="name" required pattern=".*\\S.*" title="Enter a name" maxlength="80" autocomplete="off" value="${esc(p?.name)}"></label>
+    <label>Email${giving ? '' : ' (optional)'}<input name="email" type="email" maxlength="120" autocomplete="off" value="${esc(p?.email)}"></label><label>Phone (optional)<input name="phone" type="tel" maxlength="40" autocomplete="off" value="${esc(p?.phone)}"></label>
+    <label class="wide">Preferred method<select name="method">${methods(m).map(x => opt(x, x, m)).join('')}</select></label></div>${giving ? '<p class="small muted">Without an email, they will not get confirmations or reminders.</p>' : ''}
+    ${p ? `<label class="check"><input type="checkbox" name="active"${p.active === false ? '' : ' checked'}><span>Active</span></label><p class="small muted">Inactive people leave the dashboard and get no emails. Their payments still count.</p>${p.payments.length ? '' : '<div><button type="button" class="danger gone">Remove this person</button></div>'}` : ''}`,
+    ready: f => { const b = $('.gone', f); if (b) b.onclick = async () => { try { await store.removePerson(kind, p.id); $('.cancel', f).click(); await reload(`${p.name} removed.`); } catch (e) { $('.err', f).textContent = e.message; } }; },
+    onSave: async v => { const name = v.name.trim(); await store.savePerson(kind, { ...(p ? { id: p.id } : {}), name, email: v.email.trim().toLowerCase(), phone: v.phone.trim(), method: v.method, active: p ? !!v.active : true }); await reload(p ? 'Changes saved.' : `${name} added.`); } });
+}
+
+/* ---------- backup ---------- */
+const sums = x => { const all = K.allPayments(x); return `<ul class="facts"><li><b>${x.contributors.length}</b>${x.contributors.length === 1 ? 'contributor' : 'contributors'}</li><li><b>${x.recipients.length}</b>${x.recipients.length === 1 ? 'recipient' : 'recipients'}</li><li><b>${all.length}</b>${all.length === 1 ? 'payment' : 'payments'}</li><li><b>${money(K.cashOnHand(x))}</b>in the pool</li></ul>`; };
+const moment = t => new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+async function backup() {
+  const copies = await store.listCopies(); if (!here('backup')) return;
+  page.innerHTML = `<div class="wrap"><section><h1>Backup</h1></section><section><div class="head"><h2>Download a backup</h2></div>${sums(pool)}<p>Saves every person and payment to one file. It includes names, emails and phone numbers, so keep it somewhere private. The sign-in list is not included.</p><div class="actions after"><button class="go" id="save">Download backup</button></div></section>
+  <section><div class="head"><h2>Restore a backup</h2></div><p>Replaces every person and payment with what is in the file. Files exported from the old ParentPool work too. You will see what is in the file before anything changes.</p><div class="actions after"><label class="btn file">Choose a file<input type="file" id="file" accept=".json,application/json"></label></div><p class="err" id="bad" role="alert"></p></section>
+  ${copies.length ? `<section><div class="head"><div><h2>Copies made before a restore</h2><p class="muted">Each restore keeps a copy of what it replaced.</p></div></div><ul class="rows">${copies.map((c, i) => `<li class="crew sign"><div><h3>${moment(c.made)}</h3></div><p>${plural(K.allPayments(c.pool).length, 'payment')}, ${money(K.cashOnHand(c.pool))} in the pool</p><div class="actions"><button data-copy="${i}">Restore this copy</button></div></li>`).join('')}</ul></section>` : ''}</div>`;
+  $('#save').onclick = () => {
+    const name = B.fileName(); if (store.demo) return toast(`The live app would download ${name} now.`);
+    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([JSON.stringify(B.pack(pool), null, 1)], { type: 'application/json' })), download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); toast(`Downloaded ${name}.`);
+  };
+  $('#file').onchange = async e => { const file = e.target.files[0]; if (!file) return; $('#bad').textContent = ''; try { if (file.size > 5e6) throw new Error('That file is too large to be a ParentPool backup.'); confirmRestore(B.unpack(await file.text()), file.name); } catch (x) { $('#bad').textContent = x.message; } e.target.value = ''; };
+  page.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => { const c = copies[b.dataset.copy]; confirmRestore({ pool: c.pool, odd: [] }, `the copy from ${moment(c.made)}`); });
+}
+function confirmRestore({ pool: next, old, odd }, from) {
+  form({ title: 'Restore this backup?', save: 'Replace everything', danger: true, body: `<p class="muted">From ${esc(from)}${old ? ', exported by the old app' : ''}</p>${sums(next)}
+  ${odd.length ? `<div class="note"><b>Check ${odd.length === 1 ? 'this payment' : `these ${odd.length} payments`} after restoring.</b> The month is more than six months from the date, so the year may be wrong.<ul>${odd.slice(0, 8).map(o => `<li>${esc(o.name)}: ${money(o.amount)} for ${K.monthYear(o.month)}, dated ${K.dayText(o.date)}</li>`).join('')}${odd.length > 8 ? `<li>and ${odd.length - 8} more</li>` : ''}</ul></div>` : ''}<p>This replaces what is there now: ${plural(K.allPayments(pool).length, 'payment')} and ${money(K.cashOnHand(pool))} in the pool. A copy is kept on this page.</p>`,
+    onSave: async () => { await store.restorePool(next); await reload('Backup restored.'); } });
+}
+
 /* ---------- start ---------- */
+// Admin pages load a little data first. This stops a slow one from drawing over the page opened after it.
+const here = view => !!user?.admin && location.hash.slice(1) === view;
 let last = '';
 function route() {
   if (!user) return login();
-  const hash = location.hash.slice(1), [view, id] = [hash.split('-')[0], hash.split('-').slice(1).join('-')], now = view === 'history' ? 'history' : 'dashboard';
+  const hash = location.hash.slice(1), [view, id] = [hash.split('-')[0], hash.split('-').slice(1).join('-')], now = view === 'history' || (user.admin && ['people', 'backup'].includes(view)) ? view : 'dashboard';
   drawNav(now);
-  now === 'history' ? history(id && person(id) ? id : '') : dashboard();
+  ({ history: () => history(id && person(id) ? id : ''), people, backup, dashboard })[now]();
   if (last && last !== hash) { scrollTo(0, 0); page.focus({ preventScroll: true }); }
   last = hash || 'dashboard';
 }

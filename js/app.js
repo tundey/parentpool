@@ -345,7 +345,10 @@ function personForm(kind, p) {
     <label>Email${giving ? '' : ' (optional)'}<input name="email" type="email" maxlength="120" autocomplete="off" value="${esc(p?.email)}"></label><label>Phone (optional)<input name="phone" type="tel" maxlength="40" autocomplete="off" value="${esc(p?.phone)}"></label>
     <label class="wide">Preferred method<select name="method">${methods(m).map(x => opt(x, x, m)).join('')}</select></label></div>${giving ? '<p class="small muted">Without an email, they will not get confirmations or reminders.</p>' : ''}
     ${p ? `<label class="check"><input type="checkbox" name="active"${p.active === false ? '' : ' checked'}><span>Active</span></label><p class="small muted">Inactive people leave the dashboard and get no emails. Their payments still count.</p>${p.payments.length ? '' : '<button type="button" class="danger gone">Remove this person</button>'}` : ''}`,
-    ready: f => { const b = $('.gone', f); if (b) $('.cancel', f).before(b); if (b) b.onclick = async () => { try { await store.removePerson(kind, p.id); $('.cancel', f).click(); await reload(`${p.name} removed.`); } catch (e) { $('.err', f).textContent = problem(e); } }; },
+    // Asks on top of this form, so Cancel comes back to it with nothing lost.
+    ready: f => { const b = $('.gone', f); if (!b) return; $('.cancel', f).before(b);
+      b.onclick = () => form({ title: `Remove ${p.name}?`, save: 'Remove person', danger: true, body: '<p>They have no payments, so the pool balance will not change. This cannot be undone.</p>',
+        onSave: async () => { await store.removePerson(kind, p.id); $('.cancel', f).click(); await reload(`${p.name} removed.`); } }); },
     onSave: async v => { const name = v.name.trim(); await store.savePerson(kind, { ...(p ? { id: p.id } : {}), name, email: v.email.trim().toLowerCase(), phone: v.phone.trim(), method: v.method, active: p ? !!v.active : true }); await reload(p ? 'Changes saved.' : `${name} added.`); } });
 }
 

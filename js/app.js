@@ -1,6 +1,7 @@
 import * as K from './calc.js';
 import * as I from './install.js';
 import * as B from './backup.js';
+import * as R from './remind.js';
 import * as store from './store-demo.js';   // store-firebase.js takes over once the screens are approved
 
 const $ = (s, r = document) => r.querySelector(s), page = $('#page'), nav = $('#nav');
@@ -68,7 +69,7 @@ function drawNav(view) {
   const letters = user.name.split(/\s+/).map(w => w[0]).slice(0, 2).join('');
   nav.innerHTML = `${store.demo ? `<div class="preview"><span>Preview with a made-up family, seen as ${user.admin ? 'an admin' : 'a family member'}. Nothing is saved.</span><button class="text swap">See it as ${user.admin ? 'a family member' : 'an admin'}</button></div>` : ''}
   <div class="wrap"><a href="#dashboard" aria-label="ParentPool dashboard">${LOGO}</a>
-  <nav aria-label="Main">${[['dashboard', 'Dashboard'], ['history', 'History'], ...(user.admin ? [['people', 'People'], ['backup', 'Backup']] : [])].map(([h, t]) => `<a href="#${h}"${h === view ? ' aria-current="page"' : ''}>${t}</a>`).join('')}</nav>
+  <nav aria-label="Main">${[['dashboard', 'Dashboard'], ['history', 'History'], ...(user.admin ? [['reminders', 'Reminders'], ['people', 'People'], ['backup', 'Backup']] : [])].map(([h, t]) => `<a href="#${h}"${h === view ? ' aria-current="page"' : ''}>${t}</a>`).join('')}</nav>
   <div class="menu"><button aria-expanded="false" aria-label="${esc(user.name)}, account menu"><span class="face" aria-hidden="true">${esc(letters)}</span><span class="myname">${esc(user.name)}</span><svg width="12" height="8" viewBox="0 0 12 8" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M1 1.500l5 5 5-5"/></svg></button>
   <div class="drop" hidden><p class="small muted">${esc(user.email)}</p><div class="modes" role="group" aria-label="Colors">Colors<span>${MODES.map(([k, t]) => `<button data-pick="${k}" aria-pressed="${k === window.colors.get()}">${t}</button>`).join('')}</span></div>${I.installed() ? '' : '<button class="inst">Install app</button>'}<button class="out">Log out</button></div></div></div>`;
   const b = $('.menu>button', nav), m = $('.drop', nav), show = on => { m.hidden = !on; b.setAttribute('aria-expanded', on); };
@@ -141,13 +142,17 @@ function history(id) {
 const letters = {
   receipt: (p, x) => ({ to: p, subject: 'ParentPool: contribution received', text: [`Hello ${first(p)},`, `Your contribution of ${money(x.amount)} for ${K.monthYear(x.month)} was received on ${K.dayText(x.date)}.`, 'Thank you for supporting the parents!'] }),
   sent: (p, to, x) => ({ to: p, subject: 'ParentPool: allowance sent', text: [`Hello ${first(p)},`, `The ${K.monthYear(x.month)} allowance of ${money(x.amount)} was sent to ${to.name} on ${K.dayText(x.date)}.`, 'Thank you for supporting the parents!'] }),
-  reminder: (p, pay, note) => {
-    const last = K.lastPayment(p), open = K.openMonths(p);
+  reminder: (p, pay, note, now = K.monthOf()) => {
+    const last = K.lastPayment(p), open = K.openMonths(p, now);
     return { to: p, subject: 'ParentPool: contribution reminder', text: [`Hello ${first(p)},`,
       `This is a friendly reminder that your ${open.length > 1 ? 'contributions' : 'contribution'} for ${K.monthList(open)} ${open.length > 1 ? 'have' : 'has'} not been recorded yet.${last ? ` Your last one was ${money(last.amount)} for ${K.monthYear(last.month)}, received on ${K.dayText(last.date)}.` : ''}`,
       note, pay && `How to pay:\n${pay}`, 'If you have already sent it, please let us know.', 'Thank you for supporting the parents!'].filter(Boolean) };
-  }
+  },
+  summary: ({ send, skip }, month) => ({ subject: `ParentPool: ${send.length ? plural(send.length, 'reminder') + ' sent' : 'no reminders needed'}`, text: [
+    send.length ? `Reminded today:\n${send.map(p => `${p.name}, for ${K.monthList(K.openMonths(p, month))}`).join('\n')}` : skip.length ? 'No reminders were sent today.' : `Everyone has contributed for ${K.monthYear(month)}.`,
+    skip.length ? `Not reminded:\n${skip.map(x => `${x.person.name}, ${x.why}`).join('\n')}` : '', send.length ? 'If someone has already paid, add their payment so they are not reminded again.' : ''].filter(Boolean) })
 };
+const letterBox = m => `<div class="letter"><b>${esc(m.subject)}</b>${m.text.map(t => `<p>${esc(t)}</p>`).join('')}</div>`;
 const mailed = n => store.demo ? ` In the live app, ${n === 1 ? 'an email' : plural(n, 'email')} would go out now.` : ` ${plural(n, 'email')} sent.`;
 
 // Adds a payment, or edits one. Months carry their year, so a January payment made in December is saved for the right January.
@@ -229,6 +234,41 @@ function wire() {
   on('delete', id => { const x = pay(id); form({ title: 'Delete this payment?', save: 'Delete payment', danger: true, body: `<p>${esc(x.person.name)}, ${money(x.amount)} for ${K.monthYear(x.month)}. The pool balance will change. This cannot be undone.</p>`, onSave: async () => { await store.deletePayment(x.kind, x.person.id, x.id); await reload('Payment deleted.'); } }); });
 }
 
+/* ---------- automatic reminders ---------- */
+async function reminders() {
+  const saved = await store.getSettings(); if (!here('reminders')) return;
+  const start = R.auto(saved.auto), nth = d => d + (d > 3 && d < 21 ? 'th' : ['th', 'st', 'nd', 'rd'][d % 10] || 'th');
+  page.innerHTML = `<div class="wrap"><section><h1>Reminders</h1></section><section class="cols"><form id="auto" novalidate>
+  <label class="switch"><input type="checkbox" role="switch" name="on"${start.on ? ' checked' : ''}><span><b>Automatic reminders</b><small>Emails contributors who have not paid for the month.</small></span></label>
+  <div class="fields"><label>Day of the month<select name="day">${Array.from({ length: R.LAST_DAY }, (_, i) => opt(String(i + 1), nth(i + 1), String(start.day))).join('')}</select></label>
+  <label>Time (${R.ZONE_NAME})<select name="hour">${Array.from({ length: 13 }, (_, i) => opt(String(i + 8), R.hourText(i + 8), String(start.hour))).join('')}</select></label></div>
+  <div><label class="check"><input type="checkbox" name="follow"${start.follow ? ' checked' : ''}><span class="followtext"></span></label>
+  <label class="check"><input type="checkbox" name="summary"${start.summary ? ' checked' : ''}><span>Email admins a summary each time<small>Who was reminded, who was not and why. It comes even when everyone has paid.</small></span></label>
+  <label class="check"><input type="checkbox" name="heads"${start.heads ? ' checked' : ''}><span>Email admins the day before<small>Lists who is about to be reminded, so you can add any missing payments first.</small></span></label></div>
+  <label><span>How to pay <small>Included in every reminder</small></span><textarea name="pay" rows="3" maxlength="300">${esc(saved.howToPay)}</textarea></label>
+  <p class="err" role="alert"></p><div class="actions"><button class="go">Save changes</button><button type="button" class="see">See the emails</button></div></form>
+  <aside class="next" aria-live="polite"></aside></section></div>`;
+  const f = $('#auto'), read = () => ({ on: f.on.checked, day: Number(f.day.value), hour: Number(f.hour.value), follow: f.follow.checked, summary: f.summary.checked, heads: f.heads.checked });
+  const same = () => JSON.stringify(read()) === JSON.stringify(R.auto(saved.auto)) && f.pay.value === (saved.howToPay || '');
+  const show = () => {
+    const a = read(), [one, two] = R.upcoming(a), who = R.audience(pool, one), when = r => `${K.dayText(r.date)} at ${R.hourText(a.hour)}`;
+    $('.followtext', f).textContent = `Send one follow-up on the ${nth(a.day + R.FOLLOW_DAYS)} to anyone still unpaid`;
+    $('.go', f).disabled = same();
+    $('.next').innerHTML = !a.on ? `<h2>Off</h2><p>No reminders go out by themselves. You can still send them from the dashboard.</p><p class="small muted">If you switch this on, the first would go out ${when(one)}.</p>`
+      : `<h2>${same() ? 'Next reminders' : 'After you save'}</h2><p class="big">${when(one)}</p><p>${who.send.length ? `Based on payments so far, ${esc(K.listNames(who.send.map(first)))} would get one for ${K.monthName(one.month)}.` : `Everyone has already paid for ${K.monthName(one.month)}, so no one would get one.`}</p>${who.skip.map(x => `<p class="small muted">${esc(x.person.name)} would be skipped: ${x.why}.</p>`).join('')}<p class="small muted">Payments are checked again just before sending, so anyone you have marked as paid by then is left out.</p><p>Then ${when(two)}${two.first ? '' : ', only to people still unpaid'}.</p>`;
+  };
+  f.addEventListener('input', show); show();
+  f.onsubmit = async e => {
+    e.preventDefault(); const a = read(), b = $('.go', f); b.disabled = true; $('.err', f).textContent = '';
+    try { await store.saveSettings({ auto: a, howToPay: f.pay.value.trim() }); await reload(a.on ? `Saved. The next reminders are set for ${K.dayText(R.upcoming(a, 1)[0].date)} at ${R.hourText(a.hour)}.${store.demo ? ' This preview will not send them.' : ''}` : 'Saved. Automatic reminders are off.'); }
+    catch (x) { console.error(x); $('.err', f).textContent = x?.message || 'Something went wrong. Nothing was saved.'; b.disabled = false; }
+  };
+  $('.see', f).onclick = () => {
+    const [one] = R.upcoming(read(), 1), who = R.audience(pool, one), p = who.send[0];
+    form({ title: 'The emails', body: `<p class="muted">As they would look on ${K.dayText(one.date)}, based on payments so far.</p>${p ? `<h3>To ${esc(p.name)}</h3>${letterBox(letters.reminder(p, f.pay.value.trim(), '', one.month))}` : '<p>No one would get a reminder.</p>'}${f.summary.checked ? `<h3>To admins</h3>${letterBox(letters.summary(who, one.month))}` : ''}` });
+  };
+}
+
 /* ---------- people ---------- */
 // A method saved by the old app that is not on the list stays available for that person.
 const methods = now => !now || METHODS.includes(now) ? METHODS : [...METHODS, now];
@@ -296,9 +336,9 @@ const here = view => !!user?.admin && location.hash.slice(1) === view;
 let last = '';
 function route() {
   if (!user) return login();
-  const hash = location.hash.slice(1), [view, id] = [hash.split('-')[0], hash.split('-').slice(1).join('-')], now = view === 'history' || (user.admin && ['people', 'backup'].includes(view)) ? view : 'dashboard';
+  const hash = location.hash.slice(1), [view, id] = [hash.split('-')[0], hash.split('-').slice(1).join('-')], now = view === 'history' || (user.admin && ['reminders', 'people', 'backup'].includes(view)) ? view : 'dashboard';
   drawNav(now);
-  ({ history: () => history(id && person(id) ? id : ''), people, backup, dashboard })[now]();
+  ({ history: () => history(id && person(id) ? id : ''), reminders, people, backup, dashboard })[now]();
   if (last && last !== hash) { scrollTo(0, 0); page.focus({ preventScroll: true }); }
   last = hash || 'dashboard';
 }

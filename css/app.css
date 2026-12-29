@@ -52,7 +52,7 @@ input,select,textarea{font:16px/1.3 "Red Hat Text",sans-serif;color:var(--ink);m
 .band{background:var(--band);color:#fff;position:relative;overflow:hidden}
 .band .wrap{padding-block:40px 38px;min-height:232px;display:grid;align-content:center;gap:12px}
 .band .wrap>*{position:relative;z-index:1;max-width:min(100%,540px)}
-.band svg{position:absolute;right:0;bottom:0;height:100%;width:52%;pointer-events:none}
+.band svg{position:absolute;right:0;bottom:0;height:100%;width:52%;overflow:visible;pointer-events:none}
 .band p{color:#cfe3e6}
 .band button{border-color:#fff;color:#fff}.band button:hover{background:#ffffff1f}.band .go{background:#fff;color:#0b4650}.band .go:hover{background:#e2eff1}
 .band .actions{margin-top:6px}

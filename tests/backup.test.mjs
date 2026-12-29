@@ -31,3 +31,12 @@ test('a new backup survives a round trip', () => {
 test('files that are not backups are refused', () => {
   for (const s of ['hello', '{}', 'null', '[]', file([{ Id: 'a', Transactions: [] }]), file([{ Id: 'a', Name: 'Ann', Transactions: [tx('x', 'nope', '2026-08-02')] }])]) assert.throws(() => unpack(s), Error, s);
 });
+test('locked backups open only with their password, and hide what is inside', async () => {
+  const { lock, unlock, isLocked, makePassword } = await import('../js/lock.js'), { pool } = unpack(file([{ Id: 'a', Name: 'Zoë', EmailAddress: 'zoe@example.com', Transactions: [tx('x', '2026-08-01', '2026-08-02')] }]));
+  const word = makePassword(), box = JSON.parse(JSON.stringify(await lock(pack(pool), word)));
+  assert.match(word, /^([A-HJKMNP-Z2-9]{4}-){3}[A-HJKMNP-Z2-9]{4}$/); assert.notEqual(makePassword(), word);
+  assert.equal(isLocked(box), true); assert.equal(isLocked(pack(pool)), false); assert.doesNotMatch(JSON.stringify(box), /zoe|contributors/i);
+  assert.deepEqual(unpack(JSON.stringify(await unlock(box, word))).pool, pool);
+  await assert.rejects(unlock(box, word + 'x'), /does not open/); await assert.rejects(unlock({ ...box, data: 'AAAA' + box.data.slice(4) }, word), /does not open/); await assert.rejects(unlock({ ...box, salt: '%' }, word), /damaged/);
+  assert.notEqual((await lock(pack(pool), word)).data, box.data);
+});

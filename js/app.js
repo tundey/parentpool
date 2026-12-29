@@ -2,6 +2,7 @@ import * as K from './calc.js';
 import * as I from './install.js';
 import * as B from './backup.js';
 import * as R from './remind.js';
+import { lock, unlock, isLocked, makePassword } from './lock.js';
 import { letters, money, first, plural } from './letters.js';
 import { firebaseConfig } from './config.js';
 
@@ -312,18 +313,39 @@ const sums = x => { const all = K.allPayments(x); return `<ul class="facts"><li>
 const moment = t => new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 async function backup() {
   const [copies, before] = await Promise.all([store.listCopies(), store.getOldPool()]); if (!here('backup')) return;
-  page.innerHTML = `<div class="wrap"><section><h1>Backup</h1></section><section><div class="head"><h2>Download a backup</h2></div>${sums(pool)}<p>Saves every person and payment to one file. It includes names, emails and phone numbers, so keep it somewhere private. The sign-in list is not included.</p><div class="actions after"><button class="go" id="save">Download backup</button></div></section>
-  <section><div class="head"><h2>Restore a backup</h2></div><p>Replaces every person and payment with what is in the file. Files exported from the old ParentPool work too. You will see what is in the file before anything changes.</p><div class="actions after"><label class="btn file">Choose a file<input type="file" id="file" accept=".json,application/json"></label></div><p class="err" id="bad" role="alert"></p></section>
+  page.innerHTML = `<div class="wrap"><section><h1>Backup</h1></section><section><div class="head"><h2>Download a backup</h2></div>${sums(pool)}<p>Saves every person and payment to one file. The file is locked with a password you choose, because it holds names, emails and phone numbers. The sign-in list is not included.</p><div class="actions after"><button class="go" id="save">Download backup</button></div></section>
+  <section><div class="head"><h2>Restore a backup</h2></div><p>Replaces every person and payment with what is in the file. Locked backups ask for their password. Older files without one still work, including exports from the old ParentPool. You will see what is in the file before anything changes.</p><div class="actions after"><label class="btn file">Choose a file<input type="file" id="file" accept=".json,application/json"></label></div><p class="err" id="bad" role="alert"></p></section>
   ${before ? `<section><div class="head"><h2>Bring over the old app’s data</h2></div><p>Replaces every person and payment here with what is in the old ParentPool right now. The old app’s data is not changed. Until everyone has switched, payments added in the old app do not show up here by themselves.</p><div class="actions after"><button id="bring">See what would come over</button></div><p class="err" id="badold" role="alert"></p></section>` : ''}
   ${copies.length ? `<section><div class="head"><div><h2>Copies made before a restore</h2><p class="muted">Each restore keeps a copy of what it replaced.</p></div></div><ul class="rows">${copies.map((c, i) => `<li class="crew sign"><div><h3>${moment(c.made)}</h3></div><p>${plural(K.allPayments(c.pool).length, 'payment')}, ${money(K.cashOnHand(c.pool))} in the pool</p><div class="actions"><button data-copy="${i}">Restore this copy</button></div></li>`).join('')}</ul></section>` : ''}</div>`;
-  $('#save').onclick = () => {
-    const name = B.fileName(); if (store.demo) return toast(`The live app would download ${name} now.`);
-    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([JSON.stringify(B.pack(pool), null, 1)], { type: 'application/json' })), download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); toast(`Downloaded ${name}.`);
+  $('#save').onclick = download;
+  $('#file').onchange = async e => {
+    const file = e.target.files[0]; if (!file) return; $('#bad').textContent = '';
+    try {
+      if (file.size > 5e6) throw new Error('That file is too large to be a ParentPool backup.');
+      const text = await file.text(); let d; try { d = JSON.parse(text); } catch { /* unpack reports it */ }
+      if (isLocked(d)) openLocked(d, file.name); else confirmRestore(B.unpack(text), file.name);
+    } catch (x) { $('#bad').textContent = problem(x); }
+    e.target.value = '';
   };
-  $('#file').onchange = async e => { const file = e.target.files[0]; if (!file) return; $('#bad').textContent = ''; try { if (file.size > 5e6) throw new Error('That file is too large to be a ParentPool backup.'); confirmRestore(B.unpack(await file.text()), file.name); } catch (x) { $('#bad').textContent = problem(x); } e.target.value = ''; };
   if (before) $('#bring').onclick = () => { try { confirmRestore(B.unpack(before), 'the old ParentPool'); } catch (x) { $('#badold').textContent = x.message; } };
   page.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => { const c = copies[b.dataset.copy]; confirmRestore({ pool: c.pool, odd: [] }, `the copy from ${moment(c.made)}`); });
 }
+function download() {
+  form({ title: 'Download a backup', save: 'Download backup', body: `<p>The file is locked with a password you choose here. You need it to restore the backup.</p>
+    <div class="fields"><label>Password<small>At least 12 characters</small><input name="p" type="password" minlength="12" maxlength="200" required autocomplete="new-password"></label><label>Password again<small>To catch typing mistakes</small><input name="q" type="password" required autocomplete="new-password"></label></div>
+    <div class="actions left"><button type="button" class="made">Make one for me</button><label class="check"><input type="checkbox" class="show"><span>Show password</span></label></div>
+    <p class="note"><b>Save the password in your password manager.</b> ParentPool does not keep it. If you lose it, nobody can open this backup.</p>`,
+    ready: f => { const show = on => { $('.show', f).checked = on; f.p.type = f.q.type = on ? 'text' : 'password'; }; $('.show', f).onchange = e => show(e.target.checked);
+      $('.made', f).onclick = () => { f.p.value = f.q.value = makePassword(); show(true); $('.err', f).textContent = ''; f.p.focus(); f.p.select(); }; },
+    onSave: async v => {
+      if (v.p !== v.q) throw new Error('The two passwords do not match.');
+      const name = B.fileName(), file = JSON.stringify(await lock(B.pack(pool), v.p), null, 1);
+      if (store.demo) return toast(`The live app would download ${name}, locked with that password.`);
+      const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([file], { type: 'application/json' })), download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); toast(`Downloaded ${name}.`);
+    } });
+}
+const openLocked = (d, name) => form({ title: 'Open this backup', save: 'Open', body: `<p class="muted">${esc(name)} is locked. Nothing changes until you have seen what is in it.</p><label>Password for this backup<input name="p" type="password" required autocomplete="off"></label>`,
+  onSave: async v => confirmRestore(B.unpack(JSON.stringify(await unlock(d, v.p))), name) });
 function confirmRestore({ pool: next, old, odd }, from) {
   form({ title: 'Restore this backup?', save: 'Replace everything', danger: true, body: `<p class="muted">From ${esc(from)}${old && from !== 'the old ParentPool' ? ', exported by the old app' : ''}</p>${sums(next)}
   ${odd.length ? `<div class="note"><b>Check ${odd.length === 1 ? 'this payment' : `these ${odd.length} payments`} after restoring.</b> The month is more than six months from the date, so the year may be wrong.<ul>${odd.slice(0, 8).map(o => `<li>${esc(o.name)}: ${money(o.amount)} for ${K.monthYear(o.month)}, dated ${K.dayText(o.date)}</li>`).join('')}${odd.length > 8 ? `<li>and ${odd.length - 8} more</li>` : ''}</ul></div>` : ''}<p>This replaces what is there now: ${plural(K.allPayments(pool).length, 'payment')} and ${money(K.cashOnHand(pool))} in the pool. A copy is kept on this page.</p>`,

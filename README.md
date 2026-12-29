@@ -28,6 +28,7 @@ Everyone on the sign-in list can see the pool. Only admins can change anything o
 - `js/letters.js` has the wording of every email. The app previews them and the functions send them.
 - `js/remind.js` decides when automatic reminders go out and who gets one. Times are Eastern.
 - `js/backup.js` reads and checks backup files, including exports from the old app.
+- `js/lock.js` locks backups with a password chosen at download (AES-256), the same way as BoundFor. A lost password cannot be recovered. Older files without a password still restore.
 - `js/store-firebase.js` talks to Firebase. `js/store-demo.js` is the made-up family.
 - `functions/` has the email functions. `functions/shared/` is copied from `js/` by `node functions/sync.mjs`, which runs before each deploy. Do not edit the copies.
 

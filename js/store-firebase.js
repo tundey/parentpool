@@ -3,29 +3,40 @@ import { firebaseConfig } from './config.js';
 import { poolFrom, emails, payment, details, personDoc } from './shape.js';
 const V = 'https://www.gstatic.com/firebasejs/13.5.1/';
 const [{ initializeApp }, A, S, F] = await Promise.all(['app', 'auth', 'firestore', 'functions'].map(m => import(`${V}firebase-${m}.js`)));
-const app = initializeApp(firebaseConfig), auth = A.getAuth(app), db = S.getFirestore(app), functions = F.getFunctions(app);
+const app = initializeApp(firebaseConfig), auth = A.getAuth(app), functions = F.getFunctions(app);
+// Keeps a saved copy on the device, so the pool can be looked at without a connection.
+let db; try { db = S.initializeFirestore(app, { localCache: S.persistentLocalCache({ tabManager: S.persistentMultipleTabManager() }) }); } catch { db = S.getFirestore(app); }
 const { doc, collection, getDoc, getDocs, updateDoc, setDoc, writeBatch, FieldPath } = S;
 const people = collection(db, 'people'), access = doc(db, 'config', 'settings'), settings = doc(db, 'admin', 'settings');
 const signInList = d => ({ allowed: emails(d?.allowedEmails), admins: emails(d?.adminEmails) });
 const newId = () => doc(people).id;
-let admin = false;
+let admin = false, leaving = false;
 
 export const demo = false;
 // The sign-in list is the same one the old app uses, so both let in the same people.
 export const onUser = fn => A.onAuthStateChanged(auth, async u => {
-  admin = false; if (!u) return fn(null, refused);
-  refused = '';
+  if (leaving) return;   // the page is about to reload, and the reason is shown after that
+  admin = false; if (!u) return fn(null, told());
   try {
     const list = signInList((await getDoc(access)).data()), mine = u.email.toLowerCase();
     if (!list.allowed.includes(mine)) throw { code: 'permission-denied' };
     admin = list.admins.includes(mine);
   } catch (e) {
-    refused = e.code === 'permission-denied' ? `${u.email} is not on the family list. Ask an admin to add it, or sign in with another account.` : 'ParentPool could not check your account. Check your connection and sign in again.';
-    return A.signOut(auth);
+    // Someone taken off the list also loses the copy saved on this device. A lost connection does not sign anyone out.
+    if (e.code === 'permission-denied') return forget(`${u.email} is not on the family list. Ask an admin to add it, or sign in with another account.`);
+    console.error(e); return fn(null, 'ParentPool could not check your account. Check your connection and reload the page.');
   }
   if (auth.currentUser?.uid === u.uid) fn({ name: u.displayName || u.email.split('@')[0], email: u.email.toLowerCase(), admin });
 });
-let refused = '';
+const told = () => { try { const t = sessionStorage.getItem('pp-told'); sessionStorage.removeItem('pp-told'); return t || ''; } catch { return ''; } };
+// Signs out and removes the saved copy, in case the device is shared. The page then reloads and shows why, if there is a reason.
+async function forget(why = '') {
+  leaving = true;
+  try { if (why) sessionStorage.setItem('pp-told', why); } catch { /* only the message is lost */ }
+  await A.signOut(auth);
+  try { await S.terminate(db); await S.clearIndexedDbPersistence(db); } catch (e) { console.warn(e); }
+  location.replace(location.pathname);
+}
 export async function signIn() {
   const g = new A.GoogleAuthProvider(); g.setCustomParameters({ prompt: 'select_account' });
   try { await A.signInWithPopup(auth, g); } catch (e) {
@@ -35,10 +46,12 @@ export async function signIn() {
     throw e;
   }
 }
-export const signOut = () => { refused = ''; return A.signOut(auth); };
+export const signOut = () => forget();
 
 export async function getPool() {
-  const [list, reminded] = await Promise.all([getDocs(people), admin ? getDoc(doc(db, 'admin', 'reminded')) : null]);
+  const [list, reminded] = await Promise.all([getDocs(people), admin ? getDoc(doc(db, 'admin', 'reminded')).catch(e => { if (e.code === 'unavailable') return null; throw e; }) : null]);
+  // Offline with nothing saved looks the same as an empty pool, so say so instead of showing $0.
+  if (list.empty && list.metadata.fromCache) throw { code: 'unavailable' };
   return poolFrom(list.docs.map(d => ({ ...d.data(), id: d.id })), reminded?.data());
 }
 export async function savePayment(kind, pid, x) { const id = x.id || newId(); await updateDoc(doc(people, pid), new FieldPath('payments', id), payment(x)); return id; }

@@ -29,9 +29,11 @@ window.colors = (() => {
 <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
+<div id="offline" role="status" hidden>You are offline. You can look around, but changes need a connection.</div>
 <header id="nav"></header>
 <main id="page" tabindex="-1"><p class="loading">Loading ParentPool</p></main>
 <footer id="foot"></footer>
+<div id="update" role="status" hidden></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <script>addEventListener("beforeinstallprompt", e => { e.preventDefault(); window.installPrompt = e; });</script>
 <script type="module" src="js/app.js?v=3"></script>

@@ -103,6 +103,27 @@ async function installApp() {
   form({ title: 'Install ParentPool', body: `<p>${store.demo ? 'The live app will install like this. This preview cannot.' : 'ParentPool opens from its own icon, like any other app.'}</p><ol>${steps.map(s => `<li>${s}</li>`).join('')}</ol>` });
 }
 
+/* ---------- offline and new versions ---------- */
+if (live) I.startWorker();
+const showOffline = () => { $('#offline').hidden = navigator.onLine || store.demo; };
+addEventListener('online', showOffline); addEventListener('offline', showOffline); showOffline();
+// Publishing to GitHub Pages replaces the text below with a fingerprint of the site and saves the same text in version.txt.
+// An app left open compares the two when it comes back into view, and offers a reload if they differ.
+const BUILD = '__BUILD__', stamped = /^[0-9a-f]{12}$/.test(BUILD);
+let checked = Date.now(), later = 0;
+async function checkUpdate() {
+  if (document.hidden || !navigator.onLine || Date.now() < later || !$('#update').hidden) return;
+  if (stamped) {
+    if (Date.now() - checked < 60000) return;
+    checked = Date.now();
+    try { const r = await fetch('version.txt?check=' + checked, { cache: 'no-store' }), now = r.ok ? (await r.text()).trim() : ''; if (!/^[0-9a-f]{12}$/.test(now) || now === BUILD) return; } catch { return; }
+  } else if (firebaseConfig || !user) return;   // the preview shows a sample of the message
+  $('#update').innerHTML = '<span>New version available</span><button class="go">Reload</button><button class="text">Later</button>'; $('#update').hidden = false;
+  $('#update .go').onclick = () => location.reload();
+  $('#update .text').onclick = () => { $('#update').hidden = true; later = Date.now() + 4 * 36e5; };
+}
+document.addEventListener('visibilitychange', checkUpdate); addEventListener('online', checkUpdate); setInterval(checkUpdate, 15 * 6e4);
+
 /* ---------- sign in ---------- */
 function login(why = '') {
   nav.innerHTML = '';
@@ -131,7 +152,7 @@ function dashboard() {
   const now = K.monthOf(), givers = active('contributors'), takers = active('recipients'), late = givers.filter(p => K.monthsBehind(p)), unsent = takers.filter(p => K.monthsBehind(p));
   const said = [
     !givers.length ? '' : !late.length ? `Everyone has contributed for ${K.monthName(now)}.` : late.length === givers.length ? `No one has contributed for ${K.monthName(now)} yet.` : `Still waiting on ${K.listNames(late.map(first))} for ${K.monthName(now)}.`,
-    !takers.length ? '' : unsent.length ? `Allowances for ${K.listNames(unsent.map(first))} have not been sent this month.` : 'This month’s allowances have been sent.'].join(' ');
+    !takers.length ? '' : unsent.length ? `${unsent.length > 1 ? `Allowances for ${K.listNames(unsent.map(first))} have` : `${first(unsent[0])}’s allowance has`} not been sent this month.` : 'This month’s allowances have been sent.'].join(' ');
   page.innerHTML = `<div class="band${user.admin ? '' : ' view'}">${poolArt(givers.map(p => !K.monthsBehind(p)))}<div class="wrap"><h1>${money(K.cashOnHand(pool))} in the pool</h1><p>${esc(said)}</p>
   ${user.admin ? '<div class="actions"><button class="go" data-new="contributors">Add a contribution</button><button data-new="recipients">Send allowances</button></div>' : ''}</div></div>
   <div class="wrap${user.admin ? '' : ' view'}"><section><div class="head"><h2>Contributors</h2><div class="actions"><p class="muted">${givers.length - late.length} of ${givers.length} paid for ${K.monthName(now)}</p>${user.admin && late.filter(p => p.email).length > 1 ? `<button data-remindall="1">Remind ${late.filter(p => p.email).length} people</button>` : ''}</div></div>${givers.length ? `<ul class="rows">${givers.map(p => row(p, 'contributors')).join('')}</ul>` : `<p class="empty">No contributors yet.${user.admin ? ` <a href="#people">Add people</a>${pool.recipients.length ? '' : ', or <a href="#backup">bring over your existing data</a>'}` : ''}</p>`}</section>
@@ -268,7 +289,7 @@ async function remind(id) {
 function wire() {
   const on = (key, fn) => page.querySelectorAll(`[data-${key}]`).forEach(b => b.onclick = () => fn(b.dataset[key]));
   const pay = id => K.allPayments(pool).find(x => x.id === id);
-  on('new', kind => kind === 'recipients' ? allowanceForm() : paymentForm(kind)); on('add', id => kindOf(id) === 'recipients' ? allowanceForm([id]) : paymentForm('contributors', id)); on('remind', remind); on('remindall', () => remind());
+  on('new', kind => kind === 'recipients' ? allowanceForm() : paymentForm(kind)); on('add', id => kindOf(id) === 'recipients' ? allowanceForm([id]) : paymentForm('contributors', id)); const nudge = id => remind(id).catch(e => { console.error(e); toast(problem(e)); }); on('remind', nudge); on('remindall', () => nudge());
   on('edit', id => { const x = pay(id); paymentForm(x.kind, x.person.id, x); });
   on('delete', id => { const x = pay(id); form({ title: 'Delete this payment?', save: 'Delete payment', danger: true, body: `<p>${esc(x.person.name)}, ${money(x.amount)} for ${K.monthYear(x.month)}. The pool balance will change. This cannot be undone.</p>`, onSave: async () => { await store.deletePayment(x.kind, x.person.id, x.id); await reload('Payment deleted.'); } }); });
 }
@@ -404,7 +425,8 @@ function route() {
   if (!user) return login();
   const hash = location.hash.slice(1), [view, id] = [hash.split('-')[0], hash.split('-').slice(1).join('-')], now = view === 'history' || (user.admin && ['reminders', 'people', 'backup'].includes(view)) ? view : 'dashboard';
   drawNav(now);
-  ({ history: () => history(id && person(id) ? id : ''), reminders, people, backup, dashboard })[now]();
+  const draw = { history: () => history(id && person(id) ? id : ''), reminders, people, backup, dashboard }[now];
+  Promise.resolve(draw()).catch(e => { console.error(e); page.innerHTML = `<p class="loading">${esc(problem(e))}</p>`; });
   if (last && last !== hash) { scrollTo(0, 0); page.focus({ preventScroll: true }); }
   last = hash || 'dashboard';
 }
@@ -416,11 +438,12 @@ store.onUser(async (u, why) => {
   try { pool = await store.getPool(); } catch (e) { console.error(e); page.innerHTML = `<p class="loading">${esc(problem(e))}</p>`; return; }
   route(); if (fresh) scrollTo(0, 0);
 });
-// Someone else may have added a payment while this was in the background. Never redraws over something half typed.
+// Someone else may have added a payment while this was in the background or offline. Never redraws over something half typed.
 let hiddenAt = 0;
-document.addEventListener('visibilitychange', async () => {
-  if (document.hidden) { hiddenAt = Date.now(); return; }
-  const busy = () => $('dialog') || location.hash === '#reminders';
-  if (store.demo || !user || !pool || busy() || Date.now() - hiddenAt < 60000) return;
+const busy = () => $('dialog') || location.hash === '#reminders';
+async function catchUp() {
+  if (store.demo || !user || !pool || !navigator.onLine || busy()) return;
   try { const next = await store.getPool(); if (user && !busy()) { pool = next; route(); } } catch (e) { console.warn(e); }
-});
+}
+addEventListener('online', catchUp);
+document.addEventListener('visibilitychange', () => { if (document.hidden) hiddenAt = Date.now(); else if (Date.now() - hiddenAt >= 60000) catchUp(); });

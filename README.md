@@ -13,10 +13,15 @@ You need the Firebase CLI (`npm install -g firebase-tools`, then `firebase login
 3. **Publish the email functions:** `cd functions && npm install && cd ..`, then `firebase deploy --only functions`. Answer yes if it asks to turn on Cloud Scheduler, or to delete `helloWorld`, a leftover sample. The Resend key (`RESEND_API_KEY`) is already saved from the old app. If it asks for one, use a key from resend.com.
 4. **Try it on your computer before switching:** run `npx serve` in this folder and open the `localhost` address it shows. This is the live app with your real database.
 5. **Bring over the data:** Backup > Bring over the old app's data. Check the balance and the number of payments against the old app.
-6. **Switch over:** merge `version_3` into `main`. Then bring the data over once more, in case payments were added in the old app in the meantime.
-7. **Turn on automatic reminders** on the Reminders page.
+6. **Set how the site is published:** in the GitHub repo, Settings > Pages > Source > **GitHub Actions**. The workflow in `.github/workflows/pages.yml` runs the tests and publishes only the app's own files. Without this the site still works, but open apps do not notice new versions.
+7. **Switch over:** merge `version_3` into `main`. Then bring the data over once more, in case payments were added in the old app in the meantime.
+8. **Turn on automatic reminders** on the Reminders page.
 
 Once everyone has switched, delete the `sendEmail` function and the `pools` block in `firestore.rules`.
+
+## Offline and new versions
+
+After one visit the app opens without a connection and shows what was last loaded. Changes need a connection. Logging out removes the saved copy from the device. An app left open checks for a new version when someone returns to it, and every 15 minutes, and offers a reload. The publishing workflow stamps the version, so there is no number to change. If you add or rename a file in the app, update the list in `sw.js`.
 
 ## Who can do what
 

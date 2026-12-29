@@ -99,7 +99,8 @@ td .actions{justify-content:flex-end;flex-wrap:nowrap;gap:0;margin-block:-9px}td
 .look{border-top:1px solid var(--line);padding-top:20px;display:grid;gap:12px}.look h2{font-size:20px}.look ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}.look button{width:100%;height:100%;text-align:left;display:block;padding:11px 16px}.look small{display:block;font-weight:500;margin-top:2px;color:var(--slate)}
 
 dialog{border:0;border-radius:16px;padding:0;width:min(600px,calc(100vw - 24px));max-height:calc(100dvh - 24px);color:var(--ink);background:var(--card)}dialog::backdrop{background:#04181c99}
-dialog form{padding:26px;display:grid;gap:18px}dialog .actions{justify-content:flex-end}dialog .actions.left{justify-content:flex-start;gap:10px 20px}
+dialog form{padding:26px;display:grid;gap:18px}dialog .actions{justify-content:flex-end}dialog .actions.left{justify-content:flex-start;gap:10px 20px}dialog .actions .gone{margin-right:auto}
+@media(max-width:520px){dialog .actions:has(.gone) button{flex:1}dialog .actions .gone{flex:1 0 100%!important;margin-right:0}}
 .give{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) minmax(0,1fr);gap:10px 16px;align-items:end;border-top:1px solid var(--line);padding:14px 0}.give.off label:not(.check){opacity:.45}.give b{font:700 17px/1.3 "Red Hat Display",sans-serif}
 .sums{background:var(--soft);border-radius:10px;padding:12px 18px;display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 24px;max-width:none}.sums b{font:800 20px/1.3 "Red Hat Display",sans-serif}
 .picks{border:0;margin:0;padding:0}.picks legend{font-weight:600;font-size:15px;padding:0}.picks .check{padding:6px 0;border-top:1px solid var(--line)}.picks .check:first-of-type{border:0}label small{display:block;font-weight:400;font-size:14px;color:var(--slate)}label span>small{margin:0}

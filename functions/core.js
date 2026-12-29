@@ -42,17 +42,20 @@ export async function clicked(db, send, auth, data, now = new Date()) {
     list = pool.contributors.filter(p => ids.includes(p.id) && active(p) && R.behind(p, month)).map(p => ({ person: p, ...letters.reminder(p, settings.howToPay, note.trim(), month), after: mark(db, p.id, now) }));
     if (!list.length) throw new Refused('failed-precondition', 'No one chosen is behind any more. Reload the page to see the latest payments.');
   } else bad();
+  // Emails can be switched off for testing. Nothing is sent and no one is marked as reminded.
+  if (settings.mailOff === true) return { held: true, sent: 0, names: list.map(x => first(x.person)), failed: [] };
   const { sent, failed } = await sendAll(send, list.map(x => ({ ...x, copy: true })));
   return { sent: sent.length, names: sent.map(first), failed: failed.map(first) };
 }
 
 // Runs every hour, and does something only at the chosen hour on a reminder day, or the day before.
 export async function hourly(db, send, now) {
-  const saved = (await db.doc('admin/settings').get()).data()?.auto, a = R.auto(saved), c = R.clock(now), date = R.today(now);
+  const saved = (await db.doc('admin/settings').get()).data() || {}, a = R.auto(saved.auto), c = R.clock(now), date = R.today(now);
   if (!a.on || c.hour !== a.hour) return 'nothing due';
   const next = R.upcoming(a, 1, now)[0], tomorrow = new Date(Date.parse(date + 'T12:00Z') + 864e5).toISOString().slice(0, 10);
   const due = R.rounds(a).includes(c.day) ? 'reminders' : a.heads && next.date === tomorrow ? 'heads' : '';
   if (!due) return 'nothing due';
+  if (saved.mailOff === true) return `${due} skipped: emails are off`;
   // Claims this round before sending anything. If Google runs the job twice, the second one stops here.
   const run = db.doc(`runs/${date}-${due}`);
   try { await run.create({ at: now.toISOString() }); } catch (e) { if (e.code === 6 || e.code === 'already-exists') return 'already done'; throw e; }

@@ -86,3 +86,11 @@ test('allowances saved together go out in one email each', async () => {
   await clicked(db, send, boss, { type: 'sent', items: [two[0]] }); assert.equal(send.out[3].title, 'An allowance was sent to Rose');
   for (const items of [[], 'x', [null], [two[0], { personId: 'w', paymentId: 'nope' }], Array(21).fill(two[0])]) await assert.rejects(clicked(db, send, boss, { type: 'sent', items })); assert.equal(send.out.length, 6);
 });
+test('with emails switched off nothing is sent and no one is marked as reminded', async () => {
+  const db = setup(), send = post(); db.data['admin/settings'].mailOff = true;
+  assert.deepEqual(await clicked(db, send, boss, { type: 'reminder', ids: ['b', 'c'] }, DUE), { held: true, sent: 0, names: ['Ben', 'Cat'], failed: [] });
+  assert.deepEqual((await clicked(db, send, boss, { type: 'sent', personId: 'r', paymentId: 'p4' })).names, ['Ann', 'Ben', 'Cat']);
+  assert.equal(await hourly(db, send, DUE), 'reminders skipped: emails are off'); assert.equal(send.out.length, 0); assert.equal(db.data['admin/reminded'], undefined); assert.ok(!Object.keys(db.data).some(k => k.startsWith('runs/')));
+  await assert.rejects(clicked(db, send, auth('kin@x.com'), { type: 'reminder', ids: ['b'] }, DUE), /admin/);
+  db.data['admin/settings'].mailOff = false; assert.equal((await clicked(db, send, boss, { type: 'reminder', ids: ['b'] }, DUE)).sent, 1);
+});

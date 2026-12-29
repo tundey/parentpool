@@ -19,6 +19,12 @@ You need the Firebase CLI (`npm install -g firebase-tools`, then `firebase login
 
 Once everyone has switched, delete the `sendEmail` function and the `pools` block in `firestore.rules`.
 
+## Testing without sending emails
+
+On the Reminders page, switch off **Send emails**. The app then shows who would have been emailed and sends nothing, and a bar on every page says so to admins until it is switched back on. It applies to every admin and to automatic reminders. Reminders that come due while it is off are skipped, not sent later. The setting is `mailOff` in `admin/settings`. The app and the email functions both check it, so publish the functions for it to cover automatic reminders. The old app does not know about it and still sends.
+
+Everything else is real: payments added while testing are saved, so delete them afterwards.
+
 ## Offline and new versions
 
 After one visit the app opens without a connection and shows what was last loaded. Changes need a connection. Logging out removes the saved copy from the device. An app left open checks for a new version when someone returns to it, and every 15 minutes, and offers a reload. The publishing workflow stamps the version, so there is no number to change. If you add or rename a file in the app, update the list in `sw.js`.

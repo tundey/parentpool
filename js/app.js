@@ -30,13 +30,13 @@ const METHODS = ['Zelle', 'Venmo', 'Other'];
 const FIRST_YEAR = 2026, thisYear = new Date().getFullYear();
 $('#foot').innerHTML = `ParentPool © ${thisYear > FIRST_YEAR ? FIRST_YEAR + '–' + thisYear : FIRST_YEAR} <a href="mailto:tundey@gmail.com">Tundey Akinsanya</a>`;
 
-let user = null, pool = null;
+let user = null, pool = null, mailOff = false;
 const person = id => [...pool.contributors, ...pool.recipients].find(p => p.id === id);
 const kindOf = id => pool.recipients.some(p => p.id === id) ? 'recipients' : 'contributors';
 
 /* ---------- small shared pieces ---------- */
 let toastTimer;
-function toast(t) { $('#toast').textContent = t; clearTimeout(toastTimer); toastTimer = setTimeout(() => $('#toast').textContent = '', 4200); }
+function toast(t) { $('#toast').textContent = t; clearTimeout(toastTimer); toastTimer = setTimeout(() => $('#toast').textContent = '', Math.max(4200, t.length * 75)); }
 const LOGO = `<img class="day" src="img/logo.svg" alt="ParentPool"><img class="night" src="img/logo-light.svg" alt="ParentPool">`;
 const opt = (v, t, now) => `<option value="${esc(v)}"${v === now ? ' selected' : ''}>${esc(t)}</option>`;
 
@@ -58,6 +58,27 @@ function form({ title, body, save, onSave, danger = false, ready }) {
   ready?.(f);
 }
 async function reload(msg) { pool = await store.getPool(); route(); if (msg) toast(msg); }
+
+/* ---------- sending emails, or only saying what would be sent ---------- */
+let onMailSwitch = () => {};
+function showMailOff(off = mailOff) {
+  mailOff = off; const b = $('#mailoff'); b.hidden = !(off && user?.admin); if (b.hidden) return b.replaceChildren();
+  b.innerHTML = '<span>Emails are off. Nothing is being sent to anyone.</span><button class="text">Turn emails on</button>';
+  $('button', b).onclick = e => { e.target.disabled = true; switchMail(false).catch(x => { console.error(x); toast(problem(x)); e.target.disabled = false; }); };
+}
+async function readMailOff() { if (user?.admin) try { showMailOff((await store.getSettings()).mailOff === true); } catch (e) { console.warn(e); } else showMailOff(false); }
+async function switchMail(off) {
+  await store.saveSettings({ mailOff: off }); showMailOff(off); onMailSwitch();
+  toast(off ? 'Emails are off. You will see who would have been emailed instead.' : 'Emails are on.');
+}
+// Every email an admin sends goes through here. The switch is read again each time, because another admin may have changed it.
+// If it cannot be read, nothing is sent.
+async function sendMail(request, to, { subject }) {
+  showMailOff((await store.getSettings()).mailOff === true);
+  const did = mailOff ? { held: true, names: to.map(first) } : await store.sendMail(request);
+  return did.held ? { ...did, subject: subject.replace('ParentPool: ', '') } : did;
+}
+const heldText = ({ names, subject }) => `Emails are off, so nothing was sent. “${subject}” would have gone to ${K.listNames(names)}.`;
 
 /* ---------- pictures ---------- */
 // One marker for each contributor, floating on the pool: filled once they have paid for this month.
@@ -181,7 +202,7 @@ function showMail(box, m) {
   box.innerHTML = '<p class="small"><span class="muted">Subject:</span> <b></b></p><div class="paper"></div>'; $('b', box).textContent = m.subject;
   $('.paper', box).attachShadow({ mode: 'open' }).innerHTML = mailHtml(m, f => 'img/' + f);
 }
-const mailed = ({ sent, failed }) => store.demo ? ` In the live app, ${sent === 1 ? 'an email' : plural(sent, 'email')} would go out now.` : `${sent ? ` ${plural(sent, 'email')} sent.` : ''}${failed.length ? ` The email to ${K.listNames(failed)} could not be sent.` : ''}`;
+const mailed = ({ sent, failed, ...did }) => did.held ? ' ' + heldText(did) : store.demo ? ` In the live app, ${sent === 1 ? 'an email' : plural(sent, 'email')} would go out now.` : `${sent ? ` ${plural(sent, 'email')} sent.` : ''}${failed.length ? ` The email to ${K.listNames(failed)} could not be sent.` : ''}`;
 
 const monthOptions = m => { const list = K.lastMonths(K.addMonths(K.monthOf(), 12), 25); if (!list.includes(m)) list.push(m); return list.sort().map(x => opt(x, `${K.monthName(x).slice(0, 3)} ${x.slice(0, 4)}`, m)).join(''); };
 // Records allowances for one parent or several at once. Those saved together go out in a single email.
@@ -214,7 +235,7 @@ function allowanceForm(only) {
       const got = f.chosen(), ids = await store.savePayments('recipients', got.map(x => ({ personId: x.p.id, payment: { month: v.month, date: v.date, amount: x.amount, method: x.method, notes: v.notes.trim() } })));
       const items = ids.map((paymentId, i) => ({ personId: got[i].p.id, paymentId })); let mail = '';
       // The allowances are already saved here, so a failed email must not look like a failed save.
-      if (v.mail && active('contributors').some(c => c.email)) try { mail = mailed(await store.sendMail({ type: 'sent', ...(items.length > 1 ? { items } : items[0]) })); } catch (e) { console.error(e); mail = ' The email could not be sent.'; }
+      if (v.mail && active('contributors').some(c => c.email)) try { mail = mailed(await sendMail({ type: 'sent', ...(items.length > 1 ? { items } : items[0]) }, active('contributors').filter(c => c.email), letters.sent(got[0].p, got.map(g => ({ to: g.p, x: { ...v, amount: g.amount } }))))); } catch (e) { console.error(e); mail = ' The email could not be sent.'; }
       await reload(`${got.length > 1 ? `Allowances for ${K.listNames(got.map(x => first(x.p)))}` : `${first(got[0].p)}’s allowance`} saved.${mail}`);
     }
   });
@@ -250,7 +271,7 @@ function paymentForm(kind, id, old) {
       const paymentId = await store.savePayment(kind, p.id, x), said = old ? 'Changes saved.' : `${first(p)}’s contribution saved.`;
       let mail = '';
       // The payment is already saved here, so a failed email must not look like a failed save.
-      if (v.mail && p.email) try { mail = mailed(await store.sendMail({ type: 'receipt', personId: p.id, paymentId })); } catch (e) { console.error(e); mail = ' The email could not be sent.'; }
+      if (v.mail && p.email) try { mail = mailed(await sendMail({ type: 'receipt', personId: p.id, paymentId }, [p], letters.receipt(p, x))); } catch (e) { console.error(e); mail = ' The email could not be sent.'; }
       await reload(said + mail);
     }
   });
@@ -279,7 +300,8 @@ async function remind(id) {
     onSave: async (v, f) => {
       const list = f.chosen(), pay = v.pay.trim(), note = v.note.trim();
       if (pay !== howToPay) await store.saveSettings({ howToPay: pay });
-      const { names: got, failed } = await store.sendMail({ type: 'reminder', ids: list.map(p => p.id), note });
+      const did = await sendMail({ type: 'reminder', ids: list.map(p => p.id), note }, list, letters.reminder(list[0], pay, note)), { names: got, failed } = did;
+      if (did.held) return reload(heldText(did));
       if (!got.length) throw new Error('No email could be sent. Try again in a few minutes.');
       const names = K.listNames(got);
       await reload(store.demo ? `In the live app, ${names} would get ${list.length > 1 ? 'these emails' : 'this email'} now.` : `Reminder sent to ${names}.${failed.length ? ` The email to ${K.listNames(failed)} could not be sent.` : ''}`);
@@ -297,8 +319,10 @@ function wire() {
 /* ---------- automatic reminders ---------- */
 async function reminders() {
   const saved = await store.getSettings(); if (!here('reminders')) return;
+  showMailOff(saved.mailOff === true);
   const start = R.auto(saved.auto), nth = d => d + (d > 3 && d < 21 ? 'th' : ['th', 'st', 'nd', 'rd'][d % 10] || 'th');
-  page.innerHTML = `<div class="wrap"><section><h1>Reminders</h1></section><section class="cols"><form id="auto" novalidate>
+  page.innerHTML = `<div class="wrap"><section><h1>Reminders</h1></section>
+  <section><label class="switch"><input type="checkbox" role="switch" id="mailon"${mailOff ? '' : ' checked'}><span><b>Send emails</b><small>Turn this off to test. Confirmations, allowance notices and reminders are held back, and the app shows who would have received them.</small></span></label></section><section class="cols"><form id="auto" novalidate>
   <label class="switch"><input type="checkbox" role="switch" name="on"${start.on ? ' checked' : ''}><span><b>Automatic reminders</b><small>Emails contributors who have not paid for the month.</small></span></label>
   <div class="fields"><label>Day of the month<select name="day">${Array.from({ length: R.LAST_DAY }, (_, i) => opt(String(i + 1), nth(i + 1), String(start.day))).join('')}</select></label>
   <label>Time (${R.ZONE_NAME})<select name="hour">${Array.from({ length: 13 }, (_, i) => opt(String(i + 8), R.hourText(i + 8), String(start.hour))).join('')}</select></label></div>
@@ -311,16 +335,24 @@ async function reminders() {
   const f = $('#auto'), read = () => ({ on: f.on.checked, day: Number(f.day.value), hour: Number(f.hour.value), follow: f.follow.checked, summary: f.summary.checked, heads: f.heads.checked });
   const same = () => JSON.stringify(read()) === JSON.stringify(R.auto(saved.auto)) && f.pay.value === (saved.howToPay || '');
   const show = () => {
+    $('#mailon').checked = !mailOff;
     const a = read(), [one, two] = R.upcoming(a), who = R.audience(pool, one), when = r => `${K.dayText(r.date)} at ${R.hourText(a.hour)}`;
     $('.followtext', f).textContent = `Send one follow-up on the ${nth(a.day + R.FOLLOW_DAYS)} to anyone still unpaid`;
     $('.go', f).disabled = same();
     $('.next').innerHTML = !a.on ? `<h2>Off</h2><p>No reminders go out by themselves. You can still send them from the dashboard.</p><p class="small muted">If you switch this on, the first would go out ${when(one)}.</p>`
+      : mailOff ? `<h2>Paused</h2><p>Emails are off, so automatic reminders will not go out. Any that come due while emails are off are skipped, not sent later.</p><p class="small muted">With emails on, the next would be ${when(one)}.</p>`
       : `<h2>${same() ? 'Next reminders' : 'After you save'}</h2><p class="big">${when(one)}</p><p>${who.send.length ? `Based on payments so far, ${esc(K.listNames(who.send.map(first)))} would get one for ${K.monthName(one.month)}.` : `Everyone has already paid for ${K.monthName(one.month)}, so no one would get one.`}</p>${who.skip.map(x => `<p class="small muted">${esc(x.person.name)} would be skipped: ${x.why}.</p>`).join('')}<p class="small muted">Payments are checked again just before sending, so anyone you have marked as paid by then is left out.</p><p>Then ${when(two)}${two.first ? '' : ', only to people still unpaid'}.</p>`;
   };
   f.addEventListener('input', show); show();
+  onMailSwitch = () => { if (f.isConnected) show(); };
+  $('#mailon').onchange = async e => {
+    const b = e.target; b.disabled = true;
+    try { await switchMail(!b.checked); } catch (x) { console.error(x); b.checked = !mailOff; toast(problem(x)); }
+    b.disabled = false;
+  };
   f.onsubmit = async e => {
     e.preventDefault(); const a = read(), b = $('.go', f); b.disabled = true; $('.err', f).textContent = '';
-    try { await store.saveSettings({ auto: a, howToPay: f.pay.value.trim() }); await reload(a.on ? `Saved. The next reminders are set for ${K.dayText(R.upcoming(a, 1)[0].date)} at ${R.hourText(a.hour)}.${store.demo ? ' This preview will not send them.' : ''}` : 'Saved. Automatic reminders are off.'); }
+    try { await store.saveSettings({ auto: a, howToPay: f.pay.value.trim() }); await reload(a.on && mailOff ? 'Saved. Emails are off, so nothing goes out until you turn them on.' : a.on ? `Saved. The next reminders are set for ${K.dayText(R.upcoming(a, 1)[0].date)} at ${R.hourText(a.hour)}.${store.demo ? ' This preview will not send them.' : ''}` : 'Saved. Automatic reminders are off.'); }
     catch (x) { console.error(x); $('.err', f).textContent = problem(x); b.disabled = false; }
   };
   $('.see', f).onclick = () => {
@@ -433,9 +465,10 @@ function route() {
 addEventListener('hashchange', route);
 store.onUser(async (u, why) => {
   const fresh = !!u && !user; user = u;
-  if (!u) { last = ''; pool = null; login(why); return; }
+  if (!u) { last = ''; pool = null; showMailOff(false); login(why); return; }
   if (!pool) page.innerHTML = '<p class="loading">Loading ParentPool</p>';
   try { pool = await store.getPool(); } catch (e) { console.error(e); page.innerHTML = `<p class="loading">${esc(problem(e))}</p>`; return; }
+  await readMailOff(); if (user !== u) return;
   route(); if (fresh) scrollTo(0, 0);
 });
 // Someone else may have added a payment while this was in the background or offline. Never redraws over something half typed.
@@ -443,7 +476,7 @@ let hiddenAt = 0;
 const busy = () => $('dialog') || location.hash === '#reminders';
 async function catchUp() {
   if (store.demo || !user || !pool || !navigator.onLine || busy()) return;
-  try { const next = await store.getPool(); if (user && !busy()) { pool = next; route(); } } catch (e) { console.warn(e); }
+  try { const next = await store.getPool(); await readMailOff(); if (user && !busy()) { pool = next; route(); } } catch (e) { console.warn(e); }
 }
 addEventListener('online', catchUp);
 document.addEventListener('visibilitychange', () => { if (document.hidden) hiddenAt = Date.now(); else if (Date.now() - hiddenAt >= 60000) catchUp(); });

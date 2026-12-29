@@ -93,6 +93,8 @@ td .actions{justify-content:flex-end;flex-wrap:nowrap;gap:0;margin-block:-9px}td
 
 dialog{border:0;border-radius:16px;padding:0;width:min(600px,calc(100vw - 24px));max-height:calc(100dvh - 24px);color:var(--ink);background:var(--card)}dialog::backdrop{background:#04181c99}
 dialog form{padding:26px;display:grid;gap:18px}dialog .actions{justify-content:flex-end}
+.picks{border:0;margin:0;padding:0}.picks legend{font-weight:600;font-size:15px;padding:0}.picks .check{padding:6px 0;border-top:1px solid var(--line)}.picks .check:first-of-type{border:0}label small{display:block;font-weight:400;font-size:14px;color:var(--slate)}label span>small{margin:0}
+.letter p{white-space:pre-line;overflow-wrap:anywhere}.letter .pick{border-bottom:1px solid var(--line);padding-bottom:10px;font-size:14px}
 .letter{border:1px solid var(--line);border-radius:8px;padding:14px 16px;display:grid;gap:10px;background:var(--soft)}
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--fill);color:var(--onfill);padding:12px 20px;border-radius:var(--r);font-weight:600;z-index:20;width:max-content;max-width:calc(100vw - 40px)}#toast:empty{display:none}
 

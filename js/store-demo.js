@@ -16,7 +16,7 @@ let pool = {
     { id: 'c1', name: 'Sam Carter', email: 'sam@example.com', phone: '(301) 555-0111', method: 'Zelle', order: 1, payments: run(300, 1, 'Zelle', 13, 0) },
     { id: 'c2', name: 'Renee Carter', email: 'renee@example.com', phone: '(301) 555-0122', method: 'Venmo', order: 2, payments: run(250, 1, 'Venmo', 13, 0, { 4: 'Sent from the joint account' }) },
     { id: 'c3', name: 'Marcus Carter', email: 'marcus@example.com', phone: '(410) 555-0133', method: 'Zelle', order: 3, payments: run(250, 5, 'Zelle', 13, 1) },
-    { id: 'c4', name: 'Joy Bennett', email: 'joy@example.com', phone: '(202) 555-0144', method: 'Venmo', order: 4, payments: run(200, 9, 'Venmo', 13, 3) }
+    { id: 'c4', name: 'Joy Bennett', email: 'joy@example.com', phone: '(202) 555-0144', method: 'Venmo', order: 4, reminded: new Date(Date.now() - 20 * 864e5).toISOString(), payments: run(200, 9, 'Venmo', 13, 3) }
   ],
   recipients: [
     { id: 'r1', name: 'Rose Carter', email: 'rose@example.com', phone: '(301) 555-0155', method: 'Zelle', order: 1, payments: run(450, 12, 'Zelle', 13, 1) },
@@ -29,6 +29,7 @@ const people = {
 };
 let signIns = [{ email: 'sam@example.com', admin: true }, { email: 'renee@example.com', admin: false }, { email: 'marcus@example.com', admin: false }];
 const copies = [];
+const settings = { howToPay: 'Zelle: 301-555-0111 (Sam Carter)\nVenmo: @sam-carter-sample' };
 const touch = () => { pool.updated = new Date().toISOString(); };
 const find = (kind, pid) => pool[kind].find(p => p.id === pid);
 
@@ -48,6 +49,9 @@ export async function deletePayment(kind, pid, paymentId) {
   touch();
 }
 export const sendEmails = async list => list.length;
+export const getSettings = async () => ({ ...settings });
+export const saveSettings = async s => { Object.assign(settings, s); };
+export const markReminded = async ids => { const at = new Date().toISOString(); pool.contributors.filter(p => ids.includes(p.id)).forEach(p => { p.reminded = at; }); };
 
 export async function savePerson(kind, p) {
   const now = p.id && find(kind, p.id);

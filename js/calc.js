@@ -28,6 +28,10 @@ export const newestFirst = (a, b) => b.date.localeCompare(a.date) || b.month.loc
 
 // How many months someone still owes, counting this one. Someone who has never paid counts as one.
 export const monthsBehind = (person, now = monthOf()) => { const m = lastMonth(person); return m ? Math.max(0, monthsBetween(m, now)) : 1; };
+// The months still open, oldest first, up to and including this one.
+export const openMonths = (person, now = monthOf()) => { const n = monthsBehind(person, now); return n ? lastMonths(now, n) : []; };
+// "October, November and December 2026", or with a year on each side when the list crosses New Year.
+export const monthList = months => listNames(months.map((m, i) => months[i + 1]?.slice(0, 4) === m.slice(0, 4) ? monthName(m) : monthYear(m)));
 // The month a new payment is most likely for: the one after the latest already covered.
 export const nextMonth = (person, now = monthOf()) => { const m = lastMonth(person); return m ? addMonths(m, 1) : now; };
 export const monthTotals = person => person.payments.reduce((t, p) => { t[p.month] = (t[p.month] || 0) + Number(p.amount || 0); return t; }, {});

@@ -35,7 +35,7 @@ function form({ title, body, save, onSave, danger = false, ready }) {
     const bad = [...f.elements].find(x => !x.checkValidity());
     if (bad) { err.textContent = `${bad.closest('label')?.firstChild.textContent.trim() || 'A field'}: ${bad.validationMessage}`; bad.focus(); return; }
     const b = $('.actions button:last-child', d); err.textContent = ''; b.disabled = true;
-    try { await onSave(Object.fromEntries(new FormData(f))); close(); } catch (x) { console.error(x); err.textContent = x?.message || 'Something went wrong. Nothing was saved.'; }
+    try { await onSave(Object.fromEntries(new FormData(f)), f); close(); } catch (x) { console.error(x); err.textContent = x?.message || 'Something went wrong. Nothing was saved.'; }
     b.disabled = false;
   };
   ready?.(f);
@@ -106,7 +106,7 @@ const strip = (p, word) => {
 function row(p, kind) {
   const last = K.lastPayment(p), behind = K.monthsBehind(p), giving = kind === 'contributors';
   const status = !behind ? (giving ? 'Paid up' : 'Sent') : !last ? (giving ? 'No payments yet' : 'Nothing sent yet') : giving ? `${plural(behind, 'month')} due` : `${plural(behind, 'month')} to send`;
-  return `<li class="row"><div><h3><a href="#history-${esc(p.id)}">${esc(p.name)}</a></h3><p class="small muted">${last ? `${money(last.amount)} ${giving ? 'on' : 'sent'} ${K.dayText(last.date)}${last.method === 'Other' ? '' : ' by ' + esc(last.method)}` : 'No payments recorded'}</p></div>
+  return `<li class="row"><div><h3><a href="#history-${esc(p.id)}">${esc(p.name)}</a></h3><p class="small muted">${last ? `${money(last.amount)} ${giving ? 'on' : 'sent'} ${K.dayText(last.date)}${last.method === 'Other' ? '' : ' by ' + esc(last.method)}` : 'No payments recorded'}</p>${user.admin && giving && behind && p.reminded ? `<p class="small muted">Reminded ${ago(p.reminded)}</p>` : ''}</div>
   ${strip(p, giving ? 'paid' : 'sent')}<div><span class="st${behind ? ' wait' : ''}">${status}</span></div>
   ${user.admin ? `<div class="actions">${giving ? `${behind && p.email ? `<button data-remind="${esc(p.id)}">Remind</button>` : ''}<button data-add="${esc(p.id)}">Add payment</button>` : `<button data-add="${esc(p.id)}">Send allowance</button>`}</div>` : ''}</li>`;
 }
@@ -117,7 +117,7 @@ function dashboard() {
     !takers.length ? '' : unsent.length ? `Allowances for ${K.listNames(unsent.map(first))} have not been sent this month.` : 'This month’s allowances have been sent.'].join(' ');
   page.innerHTML = `<div class="band${user.admin ? '' : ' view'}">${poolArt(givers.map(p => !K.monthsBehind(p)))}<div class="wrap"><h1>${money(K.cashOnHand(pool))} in the pool</h1><p>${esc(said)}</p>
   ${user.admin ? '<div class="actions"><button class="go" data-new="contributors">Add a contribution</button><button data-new="recipients">Send an allowance</button></div>' : ''}</div></div>
-  <div class="wrap${user.admin ? '' : ' view'}"><section><div class="head"><h2>Contributors</h2><p class="muted">${givers.length - late.length} of ${givers.length} paid for ${K.monthName(now)}</p></div>${givers.length ? `<ul class="rows">${givers.map(p => row(p, 'contributors')).join('')}</ul>` : `<p class="empty">No contributors yet.${user.admin ? ' <a href="#people">Add people</a>' : ''}</p>`}</section>
+  <div class="wrap${user.admin ? '' : ' view'}"><section><div class="head"><h2>Contributors</h2><div class="actions"><p class="muted">${givers.length - late.length} of ${givers.length} paid for ${K.monthName(now)}</p>${user.admin && late.filter(p => p.email).length > 1 ? `<button data-remindall="1">Remind ${late.filter(p => p.email).length} people</button>` : ''}</div></div>${givers.length ? `<ul class="rows">${givers.map(p => row(p, 'contributors')).join('')}</ul>` : `<p class="empty">No contributors yet.${user.admin ? ' <a href="#people">Add people</a>' : ''}</p>`}</section>
   <section><div class="head"><h2>Allowances</h2><p class="muted">${takers.length - unsent.length} of ${takers.length} sent for ${K.monthName(now)}</p></div>${takers.length ? `<ul class="rows">${takers.map(p => row(p, 'recipients')).join('')}</ul>` : `<p class="empty">No one receives an allowance yet.${user.admin ? ' <a href="#people">Add people</a>' : ''}</p>`}</section>
   <section><div class="head"><h2>Latest payments</h2><a href="#history">See all payments</a></div>${log(K.allPayments(pool).slice(0, 5), false)}</section></div>`;
   wire();
@@ -141,7 +141,12 @@ function history(id) {
 const letters = {
   receipt: (p, x) => ({ to: p, subject: 'ParentPool: contribution received', text: [`Hello ${first(p)},`, `Your contribution of ${money(x.amount)} for ${K.monthYear(x.month)} was received on ${K.dayText(x.date)}.`, 'Thank you for supporting the parents!'] }),
   sent: (p, to, x) => ({ to: p, subject: 'ParentPool: allowance sent', text: [`Hello ${first(p)},`, `The ${K.monthYear(x.month)} allowance of ${money(x.amount)} was sent to ${to.name} on ${K.dayText(x.date)}.`, 'Thank you for supporting the parents!'] }),
-  reminder: p => { const last = K.lastPayment(p); return { to: p, subject: 'ParentPool: contribution reminder', text: [`Hello ${first(p)},`, `Please send your contribution for ${K.monthYear(K.nextMonth(p))}.${last ? ` Your last one was for ${K.monthYear(last.month)}, received on ${K.dayText(last.date)}.` : ''}`, 'Thank you for supporting the parents!'] }; }
+  reminder: (p, pay, note) => {
+    const last = K.lastPayment(p), open = K.openMonths(p);
+    return { to: p, subject: 'ParentPool: contribution reminder', text: [`Hello ${first(p)},`,
+      `This is a friendly reminder that your ${open.length > 1 ? 'contributions' : 'contribution'} for ${K.monthList(open)} ${open.length > 1 ? 'have' : 'has'} not been recorded yet.${last ? ` Your last one was ${money(last.amount)} for ${K.monthYear(last.month)}, received on ${K.dayText(last.date)}.` : ''}`,
+      note, pay && `How to pay:\n${pay}`, 'If you have already sent it, please let us know.', 'Thank you for supporting the parents!'].filter(Boolean) };
+  }
 };
 const mailed = n => store.demo ? ` In the live app, ${n === 1 ? 'an email' : plural(n, 'email')} would go out now.` : ` ${plural(n, 'email')} sent.`;
 
@@ -185,15 +190,41 @@ function paymentForm(kind, id, old) {
     }
   });
 }
-function remind(id) {
-  const p = person(id), m = letters.reminder(p);
-  form({ title: `Remind ${first(p)}`, save: 'Send reminder', body: `<p class="muted">This goes to ${esc(p.email)}.</p><div class="letter"><b>${esc(m.subject)}</b>${m.text.map(t => `<p>${esc(t)}</p>`).join('')}</div>`,
-    onSave: async () => { await store.sendEmails([m]); toast(store.demo ? `In the live app, ${first(p)} would get this email now.` : `Reminder sent to ${first(p)}.`); } });
+const ago = t => { const n = Math.round((new Date(K.dayOf() + 'T12:00') - new Date(K.dayOf(new Date(t)) + 'T12:00')) / 864e5); return n < 1 ? 'today' : n === 1 ? 'yesterday' : `${n} days ago`; };
+// One person, or everyone who is behind when no id is given. The email shown is exactly what goes out.
+async function remind(id) {
+  const { howToPay = '' } = await store.getSettings(), late = active('contributors').filter(p => K.monthsBehind(p)), who = id ? [person(id)] : late;
+  form({
+    title: id ? `Remind ${first(who[0])}` : 'Remind everyone who is behind', save: 'Send',
+    body: `${id ? `<p class="muted">This goes to ${esc(who[0].email)}.${who[0].reminded ? ` Last reminded ${ago(who[0].reminded)}.` : ''}</p>` : `<fieldset class="picks"><legend>Send to</legend>${who.map(p => `<label class="check"><input type="checkbox" name="to" value="${esc(p.id)}"${p.email ? ' checked' : ' disabled'}><span><b>${esc(p.name)}</b><small>${plural(K.monthsBehind(p), 'month')} due. ${!p.email ? 'No email saved. Add one on the People page.' : p.reminded ? `Last reminded ${ago(p.reminded)}.` : 'Not reminded yet.'}</small></span></label>`).join('')}</fieldset><p class="small muted">Each person gets their own email and does not see who else was reminded.</p>`}
+    <label>Add a note (optional)<textarea name="note" rows="2" maxlength="500"></textarea></label>
+    <label><span>How to pay <small>Saved for next time</small></span><textarea name="pay" rows="2" maxlength="300">${esc(howToPay)}</textarea></label>
+    <div class="letter" aria-label="Email preview"></div>`,
+    ready: f => {
+      const chosen = () => id ? who : who.filter(p => [...f.querySelectorAll('[name=to]:checked')].some(x => x.value === p.id));
+      const show = () => {
+        const list = chosen(), was = $('.letter select', f)?.value, p = list.find(x => x.id === was) || list[0], box = $('.letter', f);
+        $('.actions .go', f).textContent = list.length > 1 ? `Send ${list.length} reminders` : 'Send reminder'; $('.actions .go', f).disabled = !list.length;
+        if (!p) { box.innerHTML = '<p class="muted">Choose at least one person.</p>'; return; }
+        const m = letters.reminder(p, f.pay.value.trim(), f.note.value.trim());
+        box.innerHTML = `${list.length > 1 ? `<label class="pick">Preview for<select>${list.map(x => opt(x.id, x.name, p.id)).join('')}</select></label>` : ''}<b>${esc(m.subject)}</b>${m.text.map(t => `<p>${esc(t)}</p>`).join('')}`;
+      };
+      f.addEventListener('input', show); f.chosen = chosen; show();
+    },
+    onSave: async (v, f) => {
+      const list = f.chosen(), pay = v.pay.trim(), note = v.note.trim();
+      await store.sendEmails(list.map(p => letters.reminder(p, pay, note)));
+      // The emails have gone by now, so a problem saving these details must not invite a second send.
+      try { await store.markReminded(list.map(p => p.id)); if (pay !== howToPay) await store.saveSettings({ howToPay: pay }); } catch (e) { console.error(e); }
+      const names = K.listNames(list.map(first));
+      await reload(store.demo ? `In the live app, ${names} would get ${list.length > 1 ? 'these emails' : 'this email'} now.` : `Reminder sent to ${names}.`);
+    }
+  });
 }
 function wire() {
   const on = (key, fn) => page.querySelectorAll(`[data-${key}]`).forEach(b => b.onclick = () => fn(b.dataset[key]));
   const pay = id => K.allPayments(pool).find(x => x.id === id);
-  on('new', kind => paymentForm(kind)); on('add', id => paymentForm(kindOf(id), id)); on('remind', remind);
+  on('new', kind => paymentForm(kind)); on('add', id => paymentForm(kindOf(id), id)); on('remind', remind); on('remindall', () => remind());
   on('edit', id => { const x = pay(id); paymentForm(x.kind, x.person.id, x); });
   on('delete', id => { const x = pay(id); form({ title: 'Delete this payment?', save: 'Delete payment', danger: true, body: `<p>${esc(x.person.name)}, ${money(x.amount)} for ${K.monthYear(x.month)}. The pool balance will change. This cannot be undone.</p>`, onSave: async () => { await store.deletePayment(x.kind, x.person.id, x.id); await reload('Payment deleted.'); } }); });
 }

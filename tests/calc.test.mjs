@@ -29,6 +29,14 @@ test('days are shown exactly as saved', () => {
 test('cash on hand is everything in less everything out', () => {
   assert.equal(K.cashOnHand({ contributors: [who(pay('2026-11', '2026-11-01', 300)), who(pay('2026-12', '2026-12-01', 250.5))], recipients: [who(pay('2026-12', '2026-12-02', 400))] }), 150.5);
 });
+test('open months run from the first unpaid one to now, across New Year', () => {
+  const p = who(pay('2026-10', '2026-10-02'));
+  assert.deepEqual(K.openMonths(p, '2027-01'), ['2026-11', '2026-12', '2027-01']);
+  assert.equal(K.monthList(K.openMonths(p, '2027-01')), 'November, December 2026 and January 2027');
+  assert.equal(K.monthList(K.openMonths(p, '2026-12')), 'November and December 2026');
+  assert.deepEqual(K.openMonths(p, '2026-10'), []);
+  assert.deepEqual(K.openMonths(who(), '2026-12'), ['2026-12']);
+});
 test('names read as a sentence', () => {
   assert.equal(K.listNames(['Marcus']), 'Marcus');
   assert.equal(K.listNames(['Marcus', 'Joy', 'Sam']), 'Marcus, Joy and Sam');

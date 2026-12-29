@@ -1,0 +1,42 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // The sign-in list is config/settings, shared with the old app: allowedEmails and adminEmails.
+    function lists() { return get(/databases/$(database)/documents/config/settings).data; }
+    // Each may be a real list or one line of text, as the old app allowed. Stray quotes, spaces and capitals are ignored.
+    function named(v) { return request.auth.token.email.lower() in (v is list ? v.join(',') : v).lower().split('[^a-z0-9@._%+-]+'); }
+    function family() { return request.auth != null && request.auth.token.email_verified == true && named(lists().allowedEmails); }
+    function admin() { return family() && named(lists().adminEmails); }
+
+    // Admins change the list, but cannot take themselves off it, so there is always at least one admin.
+    match /config/settings {
+      allow read: if family();
+      allow update: if admin()
+        && request.resource.data.allowedEmails is list && request.resource.data.adminEmails is list
+        && named(request.resource.data.allowedEmails)
+        && named(request.resource.data.adminEmails);
+    }
+
+    // Everyone in the family can look. Only admins can change anything.
+    match /people/{person} {
+      allow read: if family();
+      allow create, update: if admin()
+        && request.resource.data.keys().hasOnly(['kind', 'name', 'email', 'phone', 'method', 'order', 'active', 'payments'])
+        && request.resource.data.kind in ['contributors', 'recipients']
+        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 80
+        && request.resource.data.payments is map;
+      allow delete: if admin();
+    }
+
+    // Reminder settings, when people were last reminded, and copies made before a restore.
+    match /admin/{item} { allow read, write: if admin(); }
+    match /copies/{copy} { allow read, create, delete: if admin(); }
+
+    // The old app's data. Remove this block once everyone has switched.
+    match /pools/{pool} {
+      allow read: if family();
+      allow write: if admin();
+    }
+    // Anything not named here is closed, including "runs", which only the scheduled function uses.
+  }
+}

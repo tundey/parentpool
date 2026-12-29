@@ -1,0 +1,39 @@
+# Publishes the site to GitHub Pages on every push to main.
+# One-time setup: repo Settings > Pages > Source > GitHub Actions.
+name: Publish to GitHub Pages
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Run the tests
+        run: node --test tests/*.test.mjs
+      # Copies the app without the project files, then marks the version so an open app can notice a new one.
+      - name: Prepare the site
+        run: |
+          mkdir _site
+          cp -r index.html manifest.webmanifest sw.js css js img fonts _site/
+          build=$(cd _site && find . -type f | LC_ALL=C sort | xargs -d '\n' sha256sum | sha256sum | cut -c1-12)
+          sed -i "s/__BUILD__/$build/" _site/js/app.js
+          echo "$build" > _site/version.txt
+          grep -q "BUILD = '$build'" _site/js/app.js
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+      - id: deploy
+        uses: actions/deploy-pages@v5
